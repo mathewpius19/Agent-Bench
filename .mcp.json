@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agentbench-ledger": {
+      "command": "uv",
+      "args": ["run", "--locked", "python", "-m", "app.mcp.server"]
+    }
+  }
+}
