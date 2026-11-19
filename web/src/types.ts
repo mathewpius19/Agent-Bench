@@ -45,6 +45,70 @@ export interface TaskResponse {
   agent: Agent;
   steps: number | null;
   repairs: number | null;
+  review?: Review | null;
+}
+
+export interface Claim {
+  claim: string;
+  verdict: "supported" | "unsupported" | "contradicted";
+  evidence: string;
+}
+
+export interface Expectation {
+  expectation: string;
+  result: "met" | "not_met";
+  note: string;
+}
+
+/** The judge's raw output for one answer (app/evaluation/judges.py Judgment). */
+export interface Judgment {
+  model: string;
+  prompt_version: string;
+  guide: string;
+  min_groundedness: number;
+  claims: Claim[] | null;
+  groundedness: number | null;
+  answers_question: boolean | null;
+  expectations: Expectation[] | null;
+  reasoning: string;
+  remarks: string;
+  skipped: string | null;
+  errors: string[];
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number | null;
+}
+
+export interface JudgeCheck {
+  rule: string;
+  passed: boolean;
+  reason: string;
+}
+
+export interface ReviewAttempt {
+  attempt: number;
+  task_id: string;
+  trace_id: string;
+  question: string;
+  status: TaskStatus;
+  answer: string | null;
+  passed: boolean | null;
+  checks: JudgeCheck[];
+  feedback: string;
+  judgment: Judgment | null;
+  agent_cost_usd: number | null;
+}
+
+export interface Review {
+  judge_model: string;
+  prompt_version: string;
+  guide: string;
+  guide_path: string;
+  passed: boolean | null;
+  held_for_review: boolean;
+  attempts: ReviewAttempt[];
+  judge_cost_usd: number | null;
+  total_cost_usd: number | null;
 }
 
 export interface TraceSummary {
@@ -61,6 +125,7 @@ export interface TraceSummary {
   output_tokens: number | null;
   cost_usd: number | null;
   events: number;
+  judge?: string | null;
 }
 
 export interface Corpus {

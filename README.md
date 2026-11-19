@@ -308,6 +308,44 @@ and execution environment. Comparisons run the same cases for baseline and
 candidate configurations and inspect per-case regressions alongside aggregate
 quality, latency, and cost. No benchmark improvement is implied by unit-test success.
 
+### LLM judge and team guides
+
+Deterministic rules check what a query can check: amounts, cited sources, tools
+called, forbidden phrases. They cannot tell whether an answer makes sense for the
+question. The LLM judge (`app/evaluation/judges.py`) adds that, for eval runs:
+
+- **Groundedness**: the answer is split into claims and each one is labelled
+  supported, unsupported or contradicted by the documents and JSON tool outputs
+  the agent actually had. Generic: no domain knowledge.
+- **Team guide**: the judge reads `judge_guides/<team>/team.md`, a manager-approved
+  Markdown file saying what a good answer looks like for that team, and checks the
+  answer against every expectation that applies. The code is the same for every
+  team; only the guide changes. Lessons from reviewed mistakes are added to the
+  guide, so the judge does not repeat them (see `judge_guides/README.md`).
+- **Reference** (optional): when a case has a human-written reference answer, a
+  separate call checks agreement. Separate so the retry remarks never leak it.
+
+A rejected answer is retried once with the judge's remarks. If the retry is
+rejected too, the run is held as `needs_review`: never reported as correct.
+
+The same gate (`app/evaluation/review.py`) runs on live tasks: send `"judge": true`
+to `POST /v1/tasks` or `/v1/tasks/stream`, or leave "Judge the answer" on in the
+Run tab. The judge's span and model calls are added to each attempt's trace, so
+its time, tokens and cost show next to the agent's; the response's `review`
+block holds the claims, guide expectations and remarks. A team guide edit applies
+to the next request, no restart.
+
+The judge model (`JUDGE_MODEL`, default `anthropic/claude-haiku-5.5`) is a
+different model family from the agent (`openai/gpt-4o-mini`), so the agent never
+grades itself. Every claim, expectation and remark is saved in `results.jsonl`,
+and each run records the guide's hash. The report lists every case where the
+rules and the judge disagree: reviewing those calibrates both.
+
+```bash
+uv run --extra rag python -m scripts.run_evals --dataset datasets/accounting-close/core.jsonl \
+    --pack examples/rulepacks/accounting-close.yaml --corpus accounting-close --agent graph --judge
+```
+
 ## Storage and deployment design
 
 | Data | Local design | Hosted design |

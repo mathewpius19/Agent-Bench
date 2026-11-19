@@ -41,6 +41,7 @@ export interface TaskRequest {
   agent: "baseline" | "graph";
   fixture: string;
   allow_tools: boolean;
+  judge: boolean;
 }
 
 export interface StreamHandlers {

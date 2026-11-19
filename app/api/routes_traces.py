@@ -26,7 +26,11 @@ def get_trace_store(settings: Settings = Depends(get_settings)) -> TraceStore:
 
 def summarize(events: list[TraceEvent]) -> dict[str, Any]:
     """One row for the trace list: outcome, timing, calls, tokens and cost."""
-    first, last = events[0], events[-1]
+    first = events[0]
+    # The task's own end event: judge spans may follow it in the same trace.
+    ends = [e for e in events if e.event in ("task_completed", "task_failed", "task_timeout")]
+    last = ends[-1] if ends else events[-1]
+    judged = [e for e in events if e.event == "judge_finished"]
     finished = [e for e in events if e.event == "model_call_finished"]
 
     def total(key: str) -> float | None:
@@ -47,6 +51,8 @@ def summarize(events: list[TraceEvent]) -> dict[str, Any]:
         "output_tokens": total("output_tokens"),
         "cost_usd": total("cost_usd"),
         "events": len(events),
+        # "accepted" / "rejected" / "skipped" when the judge reviewed this attempt.
+        "judge": judged[-1].attributes.get("outcome") if judged else None,
     }
 
 

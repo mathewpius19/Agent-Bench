@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException
 
@@ -11,6 +11,9 @@ from app.agents.common import EvidenceSearcher
 from app.core.config import Settings
 from app.llm.client import LLMClient, OllamaClient, OpenRouterClient
 from app.rag.corpus import CorpusPaths, corpus_paths
+
+if TYPE_CHECKING:
+    from app.evaluation.judges import Judge
 
 RetrieverFactory = Callable[[str], EvidenceSearcher]
 
@@ -98,3 +101,43 @@ def get_llm_client(settings: Settings = Depends(get_settings)) -> LLMClient:
         )
     except ValueError as exc:
         raise HTTPException(status_code=503, detail="llm_not_configured") from exc
+
+
+JudgeFactory = Callable[[str], "Judge"]
+
+
+def build_judge(settings: Settings, teams: set[str], model: str | None = None) -> "Judge":
+    """The LLM judge for `teams` (corpus names), with each team's guide loaded now.
+
+    Raises GuideError when a team has no judge_guides/<team>/team.md. Guides are
+    read on every call, so an approved lesson applies to the next request.
+    """
+    from app.evaluation.judges import Judge, load_guide
+
+    key = settings.openrouter_api_key.get_secret_value() if settings.openrouter_api_key else ""
+    llm = _build_llm_client(
+        settings.llm_provider,
+        model or settings.judge_model,
+        settings.llm_timeout_seconds,
+        settings.ollama_base_url,
+        settings.ollama_think,
+        settings.openrouter_base_url,
+        key,
+    )
+    guides = {team: load_guide(settings.judge_guides_dir, team) for team in sorted(teams)}
+    return Judge(llm, guides, min_groundedness=settings.judge_min_groundedness)
+
+
+def get_judge_factory(settings: Settings = Depends(get_settings)) -> JudgeFactory:
+    """team -> Judge for live tasks. Missing guide -> 422; no model configured -> 503."""
+    from app.evaluation.judges import GuideError
+
+    def factory(team: str) -> "Judge":
+        try:
+            return build_judge(settings, {team})
+        except GuideError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=503, detail="judge_not_configured") from exc
+
+    return factory

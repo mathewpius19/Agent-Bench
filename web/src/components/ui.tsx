@@ -35,6 +35,9 @@ const STATUS_TONE: Record<string, Tone> = {
   timed_out: "red",
   unreconciled: "red",
   statement_missing: "slate",
+  accepted: "green",
+  rejected: "red",
+  skipped: "slate",
 };
 
 export function StatusBadge({ status }: { status: string | null | undefined }) {

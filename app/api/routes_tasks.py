@@ -2,6 +2,8 @@
 
 POST /v1/tasks waits for the result. POST /v1/tasks/stream runs the same task and
 sends its trace events as server-sent events while it runs, then the result.
+With judge=true the answer goes through the judge gate (app/evaluation/review.py)
+before it is returned: the same loop the eval runs use.
 No authentication on /v1/tasks: bind to loopback locally and use Cloud Run IAM
 when hosted. The stream exposes trace events, so it is admin-only like traces.
 """
@@ -19,16 +21,21 @@ from app.agents.baseline import run_baseline_task
 from app.agents.common import EvidenceSearcher
 from app.agents.orchestrator import run_graph_task
 from app.api.dependencies import (
+    JudgeFactory,
     RetrieverFactory,
+    get_judge_factory,
     get_llm_client,
     get_retriever_factory,
     get_settings,
     resolve_corpus,
 )
 from app.api.routes_traces import get_trace_store
-from app.api.schemas import TaskRequest, TaskResponse
+from app.api.schemas import Review, ReviewAttempt, TaskRequest, TaskResponse
 from app.api.security import require_admin
 from app.core.config import Settings
+from app.evaluation.judges import Judge
+from app.evaluation.review import AgentRun, Attempt, answer_with_review, final_status
+from app.evaluation.subject import build_subject
 from app.llm.client import LLMClient
 from app.telemetry.events import TraceEvent
 from app.telemetry.persistence import TraceStore
@@ -58,18 +65,34 @@ class TaskStore:
 TASKS = TaskStore()
 
 
-async def _execute(
+class RecordingSearcher:
+    """Passes searches through and keeps the text of every passage returned, so the
+    judge checks the answer against exactly the evidence the agent saw."""
+
+    def __init__(self, inner: EvidenceSearcher) -> None:
+        self._inner = inner
+        self.texts: dict[str, str] = {}
+
+    def search(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
+        hits = self._inner.search(query, top_k)
+        for hit in hits:
+            self.texts[str(hit["chunk_id"])] = str(hit.get("text", ""))
+        return hits
+
+
+async def _run_agent(
+    question: str,
     payload: TaskRequest,
     retriever: EvidenceSearcher,
     llm: LLMClient,
     settings: Settings,
     traces: TraceStore,
-    listener: EventListener | None = None,
+    listener: EventListener | None,
 ) -> TaskResponse:
     docs_dir = str(resolve_corpus(settings, payload.corpus).docs)
     if (payload.agent or settings.task_agent) == "graph":
-        task = await run_graph_task(
-            payload.question,
+        return await run_graph_task(
+            question,
             retriever=retriever,
             llm=llm,
             top_k=settings.retrieval_top_k,
@@ -85,20 +108,100 @@ async def _execute(
             trace_store=traces,
             listener=listener,
         )
-    else:
-        task = await run_baseline_task(
-            payload.question,
-            retriever=retriever,
-            llm=llm,
-            top_k=settings.retrieval_top_k,
-            timeout_seconds=settings.task_timeout_seconds,
-            docs_dir=docs_dir,
-            corpus=payload.corpus,
-            trace_store=traces,
-            listener=listener,
+    return await run_baseline_task(
+        question,
+        retriever=retriever,
+        llm=llm,
+        top_k=settings.retrieval_top_k,
+        timeout_seconds=settings.task_timeout_seconds,
+        docs_dir=docs_dir,
+        corpus=payload.corpus,
+        trace_store=traces,
+        listener=listener,
+    )
+
+
+async def _execute(
+    payload: TaskRequest,
+    retriever: EvidenceSearcher,
+    llm: LLMClient,
+    settings: Settings,
+    traces: TraceStore,
+    listener: EventListener | None = None,
+    judge: Judge | None = None,
+) -> TaskResponse:
+    if judge is None:
+        task = await _run_agent(
+            payload.question, payload, retriever, llm, settings, traces, listener
         )
+        TASKS.put(task)
+        return task
+
+    seen = RecordingSearcher(retriever)
+
+    async def run_agent(question: str) -> AgentRun:
+        task = await _run_agent(question, payload, seen, llm, settings, traces, listener)
+        try:
+            events = await asyncio.to_thread(traces.load, task.trace_id)
+        except (FileNotFoundError, ValueError):
+            events = []
+        return AgentRun(task, events)
+
+    attempts = await answer_with_review(
+        payload.question,
+        run_agent,
+        lambda run: build_subject(run.task, run.events, seen.texts, "retrieved", payload.question),
+        judge,
+        payload.corpus,
+        traces=traces,
+        listener=listener,
+    )
+    task = _with_review(attempts, judge, payload.corpus)
     TASKS.put(task)
     return task
+
+
+def _sum(values: list[float | None]) -> float | None:
+    """Total, or None when any part is unknown: never understate cost."""
+    return None if not values or any(v is None for v in values) else sum(v for v in values if v)
+
+
+def _with_review(attempts: list[Attempt], judge: Judge, team: str) -> TaskResponse:
+    """The final attempt's response, with the gate's status and the full review."""
+    final = attempts[-1]
+    rows = []
+    for attempt in attempts:
+        judgment = attempt.judgment
+        rows.append(
+            ReviewAttempt(
+                attempt=attempt.number,
+                task_id=attempt.run.task.task_id,
+                trace_id=attempt.run.task.trace_id,
+                question=attempt.question,
+                status=attempt.run.task.status,
+                answer=attempt.run.task.answer,
+                passed=judgment.passed if judgment else None,
+                checks=judgment.checks() if judgment else [],
+                feedback=judgment.feedback() if judgment and attempt.rejected else "",
+                judgment=judgment.as_record() if judgment else None,
+                agent_cost_usd=attempt.run.task.usage.estimated_cost_usd,
+            )
+        )
+    judge_cost = _sum([r.judgment.get("cost_usd") if r.judgment else None for r in rows])
+    agent_cost = _sum([r.agent_cost_usd for r in rows])
+    status = final_status(attempts)
+    review = Review(
+        judge_model=judge.llm.model,
+        prompt_version=judge.description["prompt_version"],
+        guide=judge.guide_ref(team),
+        guide_path=judge.guides[team].path,
+        passed=final.judgment.passed if final.judgment else None,
+        held_for_review=status == "needs_review" and final.run.task.status == "completed",
+        attempts=rows,
+        judge_cost_usd=judge_cost,
+        total_cost_usd=_sum([agent_cost, judge_cost]),
+    )
+    return final.run.task.model_copy(update={"status": status, "review": review})
 
 
 @router.post("/v1/tasks", response_model=TaskResponse)
@@ -108,8 +211,10 @@ async def create_task(
     llm: LLMClient = Depends(get_llm_client),
     settings: Settings = Depends(get_settings),
     traces: TraceStore = Depends(get_trace_store),
+    judges: JudgeFactory = Depends(get_judge_factory),
 ) -> JSONResponse:
-    task = await _execute(payload, retrievers(payload.corpus), llm, settings, traces)
+    judge = judges(payload.corpus) if payload.judge else None
+    task = await _execute(payload, retrievers(payload.corpus), llm, settings, traces, judge=judge)
     return JSONResponse(status_code=HTTP_STATUS[task.status], content=task.model_dump())
 
 
@@ -124,14 +229,19 @@ async def stream_task(
     llm: LLMClient = Depends(get_llm_client),
     settings: Settings = Depends(get_settings),
     traces: TraceStore = Depends(get_trace_store),
+    judges: JudgeFactory = Depends(get_judge_factory),
 ) -> StreamingResponse:
     """Server-sent events: `trace` per trace event, then one `result` (or `error`)."""
-    retriever = retrievers(payload.corpus)  # unknown corpus -> normal HTTP error, before streaming
+    # Unknown corpus or missing judge guide -> normal HTTP error, before streaming.
+    retriever = retrievers(payload.corpus)
+    judge = judges(payload.corpus) if payload.judge else None
     queue: asyncio.Queue[TraceEvent | None] = asyncio.Queue()
 
     async def work() -> TaskResponse:
         try:
-            return await _execute(payload, retriever, llm, settings, traces, queue.put_nowait)
+            return await _execute(
+                payload, retriever, llm, settings, traces, queue.put_nowait, judge
+            )
         finally:
             queue.put_nowait(None)
 

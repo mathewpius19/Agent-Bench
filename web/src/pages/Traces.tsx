@@ -14,6 +14,7 @@ const BAR: Record<SpanKind, string> = {
   tool_call: "bg-amber-500",
   route: "bg-slate-400",
   verification: "bg-emerald-500",
+  judge: "bg-fuchsia-500",
   other: "bg-slate-400",
 };
 
@@ -35,6 +36,7 @@ function TraceList({ rows, selected }: { rows: TraceSummary[]; selected?: string
             <div className="flex items-center gap-2">
               <StatusBadge status={row.outcome} />
               <Badge tone={row.agent === "graph" ? "indigo" : "slate"}>{row.agent}</Badge>
+              {row.judge && <Badge tone={row.judge === "accepted" ? "green" : row.judge === "rejected" ? "red" : "slate"}>judge {row.judge}</Badge>}
               <span className="truncate text-xs text-slate-500 dark:text-slate-400">{row.corpus}</span>
               <span className="ml-auto shrink-0 text-xs text-slate-400">{ago(row.started_at)}</span>
             </div>
@@ -71,7 +73,7 @@ function Waterfall({ spans, selected, onSelect }: { spans: Span[]; selected: str
         <ul className="mt-1">
           {spans.map((span) => {
             const { title, detail } = describe(span);
-            const failed = span.status === "error" || (span.kind === "verification" && span.attributes.passed === false) ||
+            const failed = span.status === "error" || ((span.kind === "verification" || span.kind === "judge") && span.attributes.passed === false) ||
               (span.kind === "tool_call" && span.attributes.tool_status !== "ok");
             const left = (span.startMs / total) * 100;
             const width = Math.max(((span.durationMs ?? 0) / total) * 100, 0.6);
@@ -131,7 +133,10 @@ function TraceDetail({ traceId }: { traceId: string }) {
 
   const models = spans.filter((s) => s.kind === "model_call");
   const sum = (key: string) => models.reduce((acc, s) => acc + (Number(s.attributes[key]) || 0), 0);
-  const last = events[events.length - 1];
+  // The task's own end event: a judge span can follow it in the same trace.
+  const last = [...events].reverse().find((e) => ["task_completed", "task_failed", "task_timeout"].includes(e.event)) ?? events[events.length - 1];
+  const judged = spans.filter((s) => s.kind === "judge" && !s.running);
+  const verdict = judged.length ? String(judged[judged.length - 1].attributes.outcome ?? "") : null;
   const chosen = spans.find((s) => s.id === selected);
   const { _event, ...chosenAttributes } = chosen?.attributes ?? {};
   void _event;
@@ -140,7 +145,12 @@ function TraceDetail({ traceId }: { traceId: string }) {
     <div className="space-y-4">
       <Card
         title={<span className="font-mono text-xs">{traceId}</span>}
-        actions={<StatusBadge status={String(last.attributes.outcome ?? last.status ?? "")} />}
+        actions={
+          <div className="flex items-center gap-2">
+            {verdict && <StatusBadge status={verdict} />}
+            <StatusBadge status={String(last.attributes.outcome ?? last.status ?? "")} />
+          </div>
+        }
       >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           <Stat label="Duration" value={ms(last.duration_ms)} />
@@ -153,7 +163,7 @@ function TraceDetail({ traceId }: { traceId: string }) {
       <Card title="Waterfall" actions={<span className="text-xs text-slate-400">click a span for details</span>}>
         <Waterfall spans={spans} selected={selected} onSelect={setSelected} />
         <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-slate-500">
-          {(["graph_node", "retrieval", "model_call", "tool_call", "verification"] as SpanKind[]).map((k) => (
+          {(["graph_node", "retrieval", "model_call", "tool_call", "verification", "judge"] as SpanKind[]).map((k) => (
             <span key={k} className="inline-flex items-center gap-1.5"><span className={cx("size-2.5 rounded-sm", BAR[k])} />{k.replace("_", " ")}</span>
           ))}
         </div>

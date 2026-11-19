@@ -50,6 +50,7 @@ export type SpanKind =
   | "tool_call"
   | "route"
   | "verification"
+  | "judge"
   | "other";
 
 export interface Span {
@@ -73,6 +74,7 @@ function kindOf(event: string): SpanKind {
   if (event.startsWith("tool_call_")) return "tool_call";
   if (event === "route_selected") return "route";
   if (event === "verification_result") return "verification";
+  if (event.startsWith("judge_")) return "judge";
   return "other";
 }
 
@@ -137,11 +139,20 @@ export function describe(span: Span): { title: string; detail: string } {
         detail: chunks !== null ? `${chunks} passages` : `top ${a.top_k ?? "?"}`,
       };
     }
+    case "judge": {
+      const n = a.attempt != null ? ` · attempt ${a.attempt}` : "";
+      if (span.running) return { title: `judge${n}`, detail: `reviewing against ${a.guide ?? "the team guide"}…` };
+      const parts = [String(a.outcome ?? "")];
+      if (a.claims_total != null) parts.push(`${a.claims_supported}/${a.claims_total} claims backed`);
+      if (a.expectations_total != null) parts.push(`${a.expectations_unmet ?? 0} of ${a.expectations_total} guide points unmet`);
+      return { title: `judge${n}`, detail: parts.filter(Boolean).join(" · ") };
+    }
     case "model_call": {
       const tokens =
         a.input_tokens != null ? ` · ${count(a.input_tokens as number)} → ${count(a.output_tokens as number)} tok` : "";
+      const node = typeof a.node === "string" && a.node.startsWith("judge:") ? a.node : null;
       return {
-        title: "model call",
+        title: node ? `judge model · ${node.slice(6)}` : "model call",
         detail: `${a.prompt_version ?? ""}${tokens}${a.cost_usd != null ? " · " + usd(a.cost_usd as number) : ""}`,
       };
     }

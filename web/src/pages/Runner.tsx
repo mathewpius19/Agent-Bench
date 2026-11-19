@@ -7,6 +7,8 @@ import {
   ExternalLink,
   FileSearch,
   Play,
+  RotateCcw,
+  Scale,
   ShieldCheck,
   Sparkles,
   Square,
@@ -18,7 +20,7 @@ import { Link, useSearchParams } from "react-router";
 import { getJSON, isUnauthorized, streamTask } from "../api";
 import { Badge, Card, Empty, ErrorNote, JsonBlock, NotAuthorized, Spinner, Stat, StatusBadge, cx } from "../components/ui";
 import { buildSpans, count, describe, ms, usd, type Span, type SpanKind } from "../lib";
-import type { Agent, Corpus, TaskResponse, TraceEvent } from "../types";
+import type { Agent, Claim, Corpus, Review, ReviewAttempt, TaskResponse, TraceEvent } from "../types";
 
 interface Example {
   question: string;
@@ -51,6 +53,7 @@ const KIND_ICON: Record<SpanKind, ReactNode> = {
   tool_call: <Wrench className="size-4" />,
   route: <ArrowRight className="size-4" />,
   verification: <ShieldCheck className="size-4" />,
+  judge: <Scale className="size-4" />,
   other: <CircleDot className="size-4" />,
 };
 
@@ -58,7 +61,13 @@ const KIND_ICON: Record<SpanKind, ReactNode> = {
 
 type StageState = "idle" | "running" | "done" | "error";
 
-function stages(spans: Span[], agent: Agent): { name: string; state: StageState; visits: number }[] {
+function stages(spans: Span[], agent: Agent, judged: boolean): { name: string; state: StageState; visits: number }[] {
+  const judge = () => {
+    const hits = spans.filter((s) => s.kind === "judge");
+    const last = hits[hits.length - 1];
+    const state: StageState = !last ? "idle" : last.running ? "running" : last.attributes.passed === false ? "error" : "done";
+    return { name: "judge", state, visits: hits.length };
+  };
   const pick = (match: (s: Span) => boolean) => {
     const hits = spans.filter(match);
     const state: StageState = hits.some((s) => s.running)
@@ -71,7 +80,7 @@ function stages(spans: Span[], agent: Agent): { name: string; state: StageState;
     return { state, visits: hits.length };
   };
   if (agent === "graph") {
-    return ["retrieve", "tools", "synthesize", "verify", "finish"].map((node) => {
+    const nodes = ["retrieve", "tools", "synthesize", "verify", "finish"].map((node) => {
       const base = pick((s) => s.kind === "graph_node" && s.attributes.node === node);
       if (node === "verify") {
         const verdicts = spans.filter((s) => s.kind === "verification");
@@ -80,16 +89,18 @@ function stages(spans: Span[], agent: Agent): { name: string; state: StageState;
       }
       return { name: node, ...base };
     });
+    return judged ? [...nodes, judge()] : nodes;
   }
-  return [
+  const steps = [
     { name: "retrieve", ...pick((s) => s.kind === "retrieval") },
-    { name: "generate", ...pick((s) => s.kind === "model_call") },
+    { name: "generate", ...pick((s) => s.kind === "model_call" && !String(s.attributes.node ?? "").startsWith("judge:")) },
     { name: "validate", ...pick((s) => s.kind === "verification") },
   ];
+  return judged ? [...steps, judge()] : steps;
 }
 
-function Pipeline({ spans, agent, done }: { spans: Span[]; agent: Agent; done: boolean }) {
-  const items = stages(spans, agent);
+function Pipeline({ spans, agent, done, judged }: { spans: Span[]; agent: Agent; done: boolean; judged: boolean }) {
+  const items = stages(spans, agent, judged);
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {items.map((stage, i) => (
@@ -127,7 +138,7 @@ function Pipeline({ spans, agent, done }: { spans: Span[]; agent: Agent; done: b
 function ActivityRow({ span }: { span: Span }) {
   const [open, setOpen] = useState(false);
   const { title, detail } = describe(span);
-  const failed = span.status === "error" || (span.kind === "verification" && span.attributes.passed === false);
+  const failed = span.status === "error" || ((span.kind === "verification" || span.kind === "judge") && span.attributes.passed === false);
   const toolBad = span.kind === "tool_call" && !span.running && span.attributes.tool_status !== "ok";
   const { _event, ...attributes } = span.attributes;
   void _event;
@@ -142,7 +153,7 @@ function ActivityRow({ span }: { span: Span }) {
         <span
           className={cx(
             "mt-0.5 shrink-0",
-            span.running ? "text-indigo-500" : failed || toolBad ? "text-rose-500" : span.kind === "tool_call" ? "text-amber-500" : span.kind === "model_call" ? "text-violet-500" : "text-slate-400",
+            span.running ? "text-indigo-500" : failed || toolBad ? "text-rose-500" : span.kind === "judge" ? "text-fuchsia-500" : span.kind === "tool_call" ? "text-amber-500" : span.kind === "model_call" ? "text-violet-500" : "text-slate-400",
           )}
         >
           {span.running ? <Spinner className="mt-0.5 size-3.5" /> : KIND_ICON[span.kind]}
@@ -160,6 +171,33 @@ function ActivityRow({ span }: { span: Span }) {
       )}
     </li>
   );
+}
+
+/** The feed, with a header before each retry: every agent attempt has its own trace. */
+function ActivityFeed({ spans }: { spans: Span[] }) {
+  const traces: string[] = [];
+  for (const span of spans) {
+    const id = span.events[0]?.trace_id;
+    if (id && !traces.includes(id)) traces.push(id);
+  }
+  let current: string | null = null;
+  const rows: ReactNode[] = [];
+  for (const span of spans) {
+    const id = span.events[0]?.trace_id ?? null;
+    if (traces.length > 1 && id !== current) {
+      const n = traces.indexOf(id ?? "") + 1;
+      rows.push(
+        <li key={`attempt-${id}`} className="flex items-center gap-2 px-2 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          {n > 1 && <RotateCcw className="size-3.5 text-fuchsia-500" />}
+          Attempt {n}
+          {n > 1 && <span className="font-normal normal-case tracking-normal">· retry with the judge's remarks</span>}
+        </li>,
+      );
+    }
+    current = id;
+    rows.push(<ActivityRow key={span.id} span={span} />);
+  }
+  return <>{rows}</>;
 }
 
 // --- result -----------------------------------------------------------------------
@@ -183,6 +221,7 @@ function AnswerCard({ result, running }: { result: TaskResponse | null; running:
     );
   }
   const withheld = result.status !== "completed";
+  const held = result.review?.held_for_review === true;
   return (
     <Card
       title="Answer"
@@ -198,7 +237,15 @@ function AnswerCard({ result, running }: { result: TaskResponse | null; running:
       <div className="space-y-4 animate-rise">
         {withheld ? (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-            <div className="font-medium">Answer withheld: {result.status.replace(/_/g, " ")}</div>
+            <div className="font-medium">
+              {held ? "Held for review by the judge" : `Answer withheld: ${result.status.replace(/_/g, " ")}`}
+            </div>
+            {held && (
+              <div className="mt-1">
+                The judge rejected the answer, and again after one retry with its remarks, so it is not
+                returned as a correct answer. The review below shows why.
+              </div>
+            )}
             {result.error && <div className="mt-1">{result.error}</div>}
             {result.verification.reasons.length > 0 && (
               <ul className="mt-1 list-disc pl-5">
@@ -235,10 +282,145 @@ function AnswerCard({ result, running }: { result: TaskResponse | null; running:
           <Stat label="Latency" value={ms(result.usage.latency_ms)} />
           <Stat label="Tokens in" value={count(result.usage.input_tokens)} />
           <Stat label="Tokens out" value={count(result.usage.output_tokens)} />
-          <Stat label="Cost" value={usd(result.usage.estimated_cost_usd)} />
+          <Stat label={result.review ? "Agent cost" : "Cost"} value={usd(result.usage.estimated_cost_usd)} />
           <Stat label="Steps" value={result.steps ?? "—"} />
           <Stat label="Repairs" value={result.repairs ?? "—"} tone={result.repairs ? "amber" : undefined} />
         </div>
+        {result.review && (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <Stat label="Judge cost" value={usd(result.review.judge_cost_usd)} />
+            <Stat label="Total cost (all attempts)" value={usd(result.review.total_cost_usd)} />
+            <Stat label="Attempts" value={result.review.attempts.length} tone={result.review.attempts.length > 1 ? "amber" : undefined} />
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+const CHECK_LABEL: Record<string, string> = {
+  judge_grounded: "claims backed by evidence",
+  judge_relevant: "answers the question",
+  judge_guide: "meets the team guide",
+  judge_reference: "matches the reference",
+};
+
+const VERDICT_TONE = { supported: "green", unsupported: "amber", contradicted: "red" } as const;
+
+function ClaimRow({ claim }: { claim: Claim }) {
+  return (
+    <li className="flex gap-2.5">
+      <span className="mt-0.5 shrink-0"><Badge tone={VERDICT_TONE[claim.verdict]}>{claim.verdict}</Badge></span>
+      <span className="min-w-0 text-sm">
+        {claim.claim}
+        {claim.evidence && <span className="mt-0.5 block truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={claim.evidence}>{claim.evidence}</span>}
+      </span>
+    </li>
+  );
+}
+
+function AttemptReview({ attempt, last, open: initiallyOpen }: { attempt: ReviewAttempt; last: boolean; open: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const j = attempt.judgment;
+  const verdict = attempt.passed === true ? "accepted" : attempt.passed === false ? "rejected" : j?.skipped ? "skipped" : "not judged";
+  return (
+    <li className="rounded-lg border border-slate-200 dark:border-slate-800">
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2.5 text-left">
+        {attempt.attempt > 1 ? <RotateCcw className="size-4 text-fuchsia-500" /> : <Scale className="size-4 text-fuchsia-500" />}
+        <span className="text-sm font-medium">
+          Attempt {attempt.attempt}
+          {attempt.attempt > 1 && <span className="font-normal text-slate-500"> · retry with remarks</span>}
+        </span>
+        <StatusBadge status={verdict} />
+        {j?.groundedness != null && <span className="font-mono text-xs text-slate-500">{Math.round(j.groundedness * 100)}% grounded</span>}
+        <span className="ml-auto flex items-center gap-3">
+          <Link to={`/traces/${attempt.trace_id}`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+            trace <ExternalLink className="size-3" />
+          </Link>
+          <span className="text-xs text-slate-400">{open ? "hide" : "show"}</span>
+        </span>
+      </button>
+      {open && (
+        <div className="space-y-4 border-t border-slate-100 px-3 py-3 dark:border-slate-800">
+          <div>
+            <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">{last ? "Answer" : "Answer the judge rejected"}</div>
+            <p className={cx("whitespace-pre-wrap text-sm leading-relaxed", attempt.passed === false && "text-slate-500 dark:text-slate-400")}>{attempt.answer ?? "(no answer)"}</p>
+          </div>
+          {attempt.checks.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {attempt.checks.map((c) => (
+                <span key={c.rule} title={c.reason}>
+                  <Badge tone={c.passed ? "green" : "red"}>
+                    {c.passed ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
+                    {CHECK_LABEL[c.rule] ?? c.rule}
+                  </Badge>
+                </span>
+              ))}
+            </div>
+          )}
+          {j?.claims && j.claims.length > 0 && (
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                Claims vs evidence ({j.claims.filter((c) => c.verdict === "supported").length}/{j.claims.length} backed)
+              </div>
+              <ul className="space-y-2">{j.claims.map((c, i) => <ClaimRow key={i} claim={c} />)}</ul>
+            </div>
+          )}
+          {j?.expectations && j.expectations.length > 0 && (
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">Team guide expectations that apply</div>
+              <ul className="space-y-1.5">
+                {j.expectations.map((e, i) => (
+                  <li key={i} className="flex gap-2 text-sm">
+                    {e.result === "met" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-500" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-rose-500" />}
+                    <span>
+                      {e.expectation}
+                      {e.note && <span className="block text-xs text-slate-500 dark:text-slate-400">{e.note}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {attempt.feedback && (
+            <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50 p-3 text-sm text-fuchsia-900 dark:border-fuchsia-500/30 dark:bg-fuchsia-500/10 dark:text-fuchsia-200">
+              <div className="mb-1 flex items-center gap-1.5 font-medium"><RotateCcw className="size-3.5" /> Sent to the agent for the retry</div>
+              <div className="whitespace-pre-wrap">{attempt.feedback}</div>
+            </div>
+          )}
+          {j?.errors && j.errors.length > 0 && <ErrorNote>Judge error: {j.errors.join("; ")}</ErrorNote>}
+          {j && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-slate-500">
+              <span>{count(j.input_tokens)} → {count(j.output_tokens)} tok</span>
+              <span>judge {usd(j.cost_usd)}</span>
+              <span>agent {usd(attempt.agent_cost_usd)}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function ReviewCard({ review }: { review: Review }) {
+  const verdict = review.held_for_review ? "held for review" : review.passed ? "accepted" : review.passed === false ? "rejected" : "not judged";
+  const [team, version] = review.guide.split("@");
+  return (
+    <Card
+      title={<span className="inline-flex items-center gap-2"><Scale className="size-4 text-fuchsia-500" /> Judge review</span>}
+      actions={<Badge tone={review.held_for_review ? "amber" : review.passed ? "green" : "red"}>{verdict}</Badge>}
+    >
+      <div className="space-y-3 animate-rise">
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Graded by <span className="font-mono text-xs">{review.judge_model}</span> against the <span className="font-medium">{team}</span> team guide
+          <span className="font-mono text-xs text-slate-500"> ({review.guide_path} · version {version})</span>. It checks every claim against the passages and
+          tool results the agent actually had, and the answer against the guide's expectations.
+        </p>
+        <ul className="space-y-2">
+          {review.attempts.map((a, i) => (
+            <AttemptReview key={a.trace_id} attempt={a} last={i === review.attempts.length - 1} open={i === review.attempts.length - 1 || review.attempts.length === 1} />
+          ))}
+        </ul>
       </div>
     </Card>
   );
@@ -287,6 +469,8 @@ export function Runner() {
   const [agent, setAgent] = useState<Agent>("graph");
   const [fixture, setFixture] = useState("baseline");
   const [allowTools, setAllowTools] = useState(true);
+  const [judge, setJudge] = useState(true);
+  const [ranJudge, setRanJudge] = useState(true);
   const [question, setQuestion] = useState(params.get("q") ?? "");
   const [events, setEvents] = useState<TraceEvent[]>([]);
   const [result, setResult] = useState<TaskResponse | null>(null);
@@ -317,9 +501,10 @@ export function Runner() {
     setRunning(true);
     setUnauthorized(false);
     setRanAgent(agent);
+    setRanJudge(judge);
     try {
       await streamTask(
-        { question: question.trim(), corpus, agent, fixture, allow_tools: allowTools },
+        { question: question.trim(), corpus, agent, fixture, allow_tools: allowTools, judge },
         {
           onEvent: (event) => setEvents((prev) => [...prev, event]),
           onResult: setResult,
@@ -411,6 +596,15 @@ export function Runner() {
               <input type="checkbox" checked={allowTools} disabled={agent === "baseline"} onChange={(e) => setAllowTools(e.target.checked)} className="accent-indigo-600" />
               Allow tool calls
             </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={judge} onChange={(e) => setJudge(e.target.checked)} className="mt-0.5 accent-fuchsia-600" />
+              <span>
+                Judge the answer
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
+                  An independent model checks it against the evidence and the team guide; one retry, then held for review.
+                </span>
+              </span>
+            </label>
             <div className="flex gap-2">
               {running ? (
                 <button type="button" onClick={() => abort.current?.abort()} className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 dark:bg-slate-700">
@@ -454,7 +648,7 @@ export function Runner() {
           <>
             {(events.length > 0 || running) && (
               <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-                <Pipeline spans={spans} agent={ranAgent} done={!running} />
+                <Pipeline spans={spans} agent={ranAgent} done={!running} judged={ranJudge} />
               </div>
             )}
             {error && <ErrorNote>{error}</ErrorNote>}
@@ -462,13 +656,14 @@ export function Runner() {
             {(spans.length > 0 || running) && (
               <Card title="Live activity" actions={<span className="font-mono text-xs text-slate-400">{events.length} events</span>}>
                 <ul className="-mx-2 space-y-0.5">
-                  {spans.map((span) => <ActivityRow key={span.id} span={span} />)}
+                  <ActivityFeed spans={spans} />
                   {running && spans.length === 0 && (
                     <li className="flex items-center gap-2 px-2 py-1.5 text-sm text-slate-500"><Spinner /> starting…</li>
                   )}
                 </ul>
               </Card>
             )}
+            {result?.review && <ReviewCard review={result.review} />}
             {result && <ToolCalls result={result} />}
           </>
         )}

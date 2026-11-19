@@ -12,7 +12,7 @@ from app.agents.common import EvidenceSearcher
 from app.agents.orchestrator import run_graph_task
 from app.api.dependencies import _build_llm_client, _embedder, _load_retriever
 from app.core.config import Settings
-from app.evaluation.runner import AgentRun
+from app.evaluation.review import AgentRun
 from app.llm.client import LLMClient
 from app.llm.prompts import ANSWER_PROMPT_VERSION, TOOL_PROMPT_VERSION
 from app.rag.corpus import corpus_paths

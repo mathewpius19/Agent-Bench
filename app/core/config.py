@@ -54,3 +54,9 @@ class Settings(BaseSettings):
     ollama_think: bool | None = True
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_api_key: SecretStr | None = None
+
+    # LLM judge for evals (scripts/run_evals.py --judge). Same provider as the agent.
+    # A different model family from llm_model, so the agent does not grade itself.
+    judge_model: str = "anthropic/claude-haiku-5.5"
+    judge_min_groundedness: float = 0.8
+    judge_guides_dir: str = "./judge_guides"  # <team>/team.md, team = corpus name

@@ -3,6 +3,11 @@
 AI-written plumbing. The runner records raw check results only. Pass/fail
 policy (what counts as a passed case) and aggregation live in metrics.py.
 
+With a `judge` (app/evaluation/judges.py), each answer is also graded against its
+team's guide. A rejected answer is retried once with the judge's remarks; if the
+retry is rejected too, the run's status becomes needs_review. Every attempt is
+kept under `attempts`, so the first answer and the judge's remarks stay visible.
+
 Output: <out_dir>/<run_id>/
   results.jsonl   one line per (case, repeat), sorted
   manifest.json   everything needed to reproduce or audit the run
@@ -18,18 +23,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from app.api.schemas import TaskResponse
 from app.core.ids import new_id
 from app.evaluation.dataset import Dataset, PlannedCase
+from app.evaluation.judges import Judge
+from app.evaluation.review import AgentRun, Attempt, answer_with_review, final_status
 from app.evaluation.rules import evaluate
 from app.evaluation.subject import build_subject, describe
-from app.telemetry.events import TraceEvent
-
-
-@dataclass(frozen=True)
-class AgentRun:
-    task: TaskResponse
-    events: list[TraceEvent]
+from app.telemetry.persistence import TraceStore
 
 
 class Agent(Protocol):
@@ -50,6 +50,8 @@ class RunConfig:
     repeats: int = 1
     concurrency: int = 4
     evidence: str = "retrieved"
+    # With a judge: retry once with the judge's remarks when it rejects an answer.
+    judge_retry: bool = True
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -68,7 +70,10 @@ async def run_suite(
     config: RunConfig,
     out_dir: str | Path,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    judge: Judge | None = None,
+    traces: TraceStore | None = None,
 ) -> RunOutput:
+    """`traces`: where the agent saves traces, so judge spans are added to them."""
     if config.repeats < 1 or config.concurrency < 1:
         raise ValueError("repeats and concurrency must be at least 1")
     run_id = new_id("eval")
@@ -89,36 +94,71 @@ async def run_suite(
             "corpus": corpus,
             "fixture": item.case.fixture,
         }
-        async with gate:
-            try:
-                result = await agent.run(item.case.question, corpus, item.case.fixture)
-            except Exception as exc:  # noqa: BLE001 - one broken case must not stop the run
-                return {
-                    **record,
-                    "status": "runner_error",
-                    "error": f"{type(exc).__name__}: {exc}"[:300],
-                    "checks": [],
-                }
-        task = result.task
-        subject = build_subject(
-            task, result.events, config.chunk_texts, config.evidence, item.case.question
-        )
-        checks = evaluate(list(item.checks), subject)
+
+        def checks_for(attempt: Attempt) -> list[dict[str, Any]]:
+            """Deterministic checks, then (with a judge) the judge's checks."""
+            results = evaluate(list(item.checks), attempt.subject)
+            checks = [
+                {**asdict(outcome), "params": _params(check)}
+                for check, outcome in zip(item.checks, results, strict=True)
+            ]
+            return checks + (attempt.judgment.checks() if attempt.judgment else [])
+
+        try:
+            attempts = await answer_with_review(
+                item.case.question,
+                lambda question: agent.run(question, corpus, item.case.fixture),
+                # Checks always see the original question, never the judge's remarks.
+                lambda run: build_subject(
+                    run.task, run.events, config.chunk_texts, config.evidence, item.case.question
+                ),
+                judge,
+                corpus,
+                reference=item.case.reference,
+                retry=config.judge_retry,
+                traces=traces,
+                gate=gate,
+            )
+        except Exception as exc:  # noqa: BLE001 - one broken case must not stop the run
+            return {
+                **record,
+                "status": "runner_error",
+                "error": f"{type(exc).__name__}: {exc}"[:300],
+                "checks": [],
+            }
+
+        final = attempts[-1]
+        task, judgment = final.run.task, final.judgment
+        tasks = [a.run.task for a in attempts]
         return {
             **record,
-            **describe(subject),
+            **describe(final.subject),
+            # The judge is the last gate: a rejected answer is never reported as correct.
+            "status": final_status(attempts),
+            "agent_status": task.status,
             "task_id": task.task_id,
             "trace_id": task.trace_id,
             "error": task.error,
             "model": task.usage.model,
             "prompt_version": task.prompt_version,
-            "latency_ms": task.usage.latency_ms,
-            "input_tokens": task.usage.input_tokens,
-            "output_tokens": task.usage.output_tokens,
-            "cost_usd": task.usage.estimated_cost_usd,
-            "checks": [
-                {**asdict(result), "params": _params(check)}
-                for check, result in zip(item.checks, checks, strict=True)
+            # Totals over every attempt: the real cost of getting the final answer.
+            "latency_ms": _total(t.usage.latency_ms for t in tasks),
+            "input_tokens": _total(t.usage.input_tokens for t in tasks),
+            "output_tokens": _total(t.usage.output_tokens for t in tasks),
+            "cost_usd": _total(t.usage.estimated_cost_usd for t in tasks),
+            "checks": checks_for(final),
+            **({"judge": judgment.as_record()} if judgment is not None else {}),
+            "attempts": [
+                {
+                    "attempt": a.number,
+                    "trace_id": a.run.task.trace_id,
+                    "status": a.run.task.status,
+                    "answer": a.run.task.answer,
+                    "judge_passed": a.judgment.passed if a.judgment else None,
+                    "remarks": a.judgment.feedback() if a.judgment else "",
+                    "judge_cost_usd": a.judgment.cost_usd if a.judgment else None,
+                }
+                for a in attempts
             ],
         }
 
@@ -152,11 +192,19 @@ async def run_suite(
         "concurrency": config.concurrency,
         "evidence": config.evidence,
         "records": len(records),
+        "judge": judge.description if judge is not None else None,
+        "judge_retry": config.judge_retry if judge is not None else None,
         **config.extra,
     }
     _write(directory / "manifest.json", json.dumps(manifest, indent=2) + "\n")
     errors = sum(1 for r in records if r["status"] == "runner_error")
     return RunOutput(run_id, directory, len(records), errors)
+
+
+def _total(values: Any) -> Any:
+    """Sum, or None when any attempt did not report the value."""
+    items = list(values)
+    return None if any(v is None for v in items) else sum(items)
 
 
 def _params(check: Mapping[str, Any]) -> dict[str, Any]:

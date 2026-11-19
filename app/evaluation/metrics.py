@@ -13,6 +13,18 @@ Definitions (n = number of runs, a run = one case x one repeat):
   abstain_recall       should-abstain runs that abstained / should-abstain runs
   over_abstain_rate    should-answer runs that abstained / should-answer runs
   needs_review_rate    runs the validator withheld / n
+
+LLM judge (only runs that have judge checks; see app/evaluation/judges.py):
+  groundedness         mean over judged runs of supported claims / claims
+  guide_pass_rate      judged runs that met every applicable team-guide expectation
+  held_back            runs the agent completed but the judge rejected after any
+                       retry (status needs_review) / n: wrong answers stopped
+  retried              runs whose first answer the judge rejected / judged runs
+  fixed_on_retry       retried runs whose second answer the judge accepted / retried
+  judge_overturned     runs the rules passed but the judge failed / judged runs
+  judge_rescued        runs the rules failed but the judge passed / judged runs
+                       Both disagreement lists are what a human reviews to calibrate
+                       the judge: neither side is assumed right.
 """
 
 import math
@@ -21,6 +33,27 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 BLOCKING = ("critical", "major")
+JUDGE_PREFIX = "judge_"
+
+
+def is_judge_check(check: dict[str, Any]) -> bool:
+    return str(check["rule"]).startswith(JUDGE_PREFIX)
+
+
+def rules_passed(record: dict[str, Any]) -> bool:
+    """Passed on the deterministic checks alone."""
+    if record["status"] == "runner_error":
+        return False
+    return not any(
+        c["severity"] in BLOCKING and not c["passed"] and not is_judge_check(c)
+        for c in record["checks"]
+    )
+
+
+def judge_passed(record: dict[str, Any]) -> bool | None:
+    """None when the run has no judge checks."""
+    checks = [c for c in record["checks"] if is_judge_check(c)]
+    return all(c["passed"] for c in checks) if checks else None
 
 
 def run_passed(record: dict[str, Any]) -> bool:
@@ -65,6 +98,16 @@ class Metrics:
     cost_per_run_usd: float | None
     input_tokens: int | None
     output_tokens: int | None
+    judged_runs: int = 0
+    groundedness: float | None = None
+    guide_pass_rate: float | None = None
+    held_back: float | None = None
+    retried: float | None = None
+    fixed_on_retry: float | None = None
+    judge_overturned: float | None = None
+    judge_rescued: float | None = None
+    judge_errors: int = 0
+    judge_cost_usd: float | None = None
     by_category: dict[str, dict[str, Any]] = field(default_factory=dict)
     failures_by_rule: dict[str, dict[str, int]] = field(default_factory=dict)
 
@@ -128,6 +171,19 @@ def compute(records: list[dict[str, Any]]) -> Metrics:
             if not c["passed"]:
                 failures[c["rule"]][c["severity"]] += 1
 
+    judged = [r for r in records if judge_passed(r) is not None]
+    scores = [
+        r["judge"]["groundedness"] for r in judged if r["judge"].get("groundedness") is not None
+    ]
+    guide_checks = [c for r in judged for c in r["checks"] if c["rule"] == "judge_guide"]
+    retried = [r for r in judged if len(r.get("attempts", [])) > 1]
+    judge_costs = [
+        a.get("judge_cost_usd")
+        for r in records
+        for a in r.get("attempts", [])
+        if a.get("judge_passed") is not None
+    ]
+
     return Metrics(
         runs=n,
         cases=cases,
@@ -149,6 +205,32 @@ def compute(records: list[dict[str, Any]]) -> Metrics:
         cost_per_run_usd=round(total_cost / n, 6) if total_cost is not None and n else None,
         input_tokens=token_sum("input_tokens"),
         output_tokens=token_sum("output_tokens"),
+        judged_runs=len(judged),
+        groundedness=round(sum(scores) / len(scores), 4) if scores else None,
+        guide_pass_rate=_ratio(sum(c["passed"] for c in guide_checks), len(guide_checks)),
+        held_back=_ratio(
+            sum(
+                r["status"] == "needs_review" and r.get("agent_status") == "completed"
+                for r in judged
+            ),
+            n,
+        )
+        if judged
+        else None,
+        retried=_ratio(len(retried), len(judged)),
+        fixed_on_retry=_ratio(
+            sum(r["attempts"][-1]["judge_passed"] is True for r in retried), len(retried)
+        ),
+        judge_overturned=_ratio(
+            sum(rules_passed(r) and not judge_passed(r) for r in judged), len(judged)
+        ),
+        judge_rescued=_ratio(
+            sum(not rules_passed(r) and bool(judge_passed(r)) for r in judged), len(judged)
+        ),
+        judge_errors=sum(bool(r.get("judge", {}).get("errors")) for r in records),
+        judge_cost_usd=None
+        if not judge_costs or any(c is None for c in judge_costs)
+        else round(sum(judge_costs), 6),
         by_category=by_category,
         failures_by_rule={rule: dict(sev) for rule, sev in sorted(failures.items())},
     )

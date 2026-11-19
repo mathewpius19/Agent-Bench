@@ -3,7 +3,8 @@
 A case line:
   {"case_id": "eng-001", "category": "grounded-qa", "question": "...",
    "scenario": "payments-retry-limit",          # optional: reuse a pack scenario's checks
-   "checks": [{"rule": "contains_fact", "any_of": ["two"]}]}
+   "checks": [{"rule": "contains_fact", "any_of": ["two"]}],
+   "reference": "Two total attempts."}          # optional: graded by the LLM judge
 
 Checks for a case = pack category defaults + scenario checks + the case's own checks.
 """
@@ -35,6 +36,8 @@ class EvalCase(BaseModel):
     tags: list[str] = Field(default_factory=list, max_length=20)
     # Mock world state for tool calls (app/tools/mock_metrics.py FIXTURES).
     fixture: str = Field(default="baseline", pattern=SLUG)
+    # Human-written correct answer. The correctness judge grades against it.
+    reference: str | None = Field(default=None, min_length=1, max_length=2000)
 
 
 @dataclass(frozen=True)

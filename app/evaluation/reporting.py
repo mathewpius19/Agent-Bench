@@ -2,7 +2,14 @@
 
 from typing import Any
 
-from app.evaluation.metrics import Metrics, compute, failed_runs, run_passed
+from app.evaluation.metrics import (
+    Metrics,
+    compute,
+    failed_runs,
+    judge_passed,
+    rules_passed,
+    run_passed,
+)
 
 HEADLINE = [
     ("pass_rate", "Pass rate (runs)", "higher"),
@@ -12,6 +19,9 @@ HEADLINE = [
     ("abstain_recall", "Abstained when it should", "higher"),
     ("over_abstain_rate", "Abstained when it should not", "lower"),
     ("needs_review_rate", "Withheld by validator", "lower"),
+    ("groundedness", "Groundedness (judge: claims supported)", "higher"),
+    ("guide_pass_rate", "Meets the team guide (judge)", "higher"),
+    ("held_back", "Held back by the judge (needs review)", "lower"),
 ]
 
 
@@ -76,6 +86,7 @@ def render_run(manifest: dict[str, Any], records: list[dict[str, Any]]) -> str:
             f"| {name} | {row['runs']} | {row['passed']} | {_pct(row['pass_rate'])} | "
             f"{row['critical_failures']} |"
         )
+    lines += _judge_section(manifest, records, m)
     lines += ["", "## Failed checks by rule", ""]
     if m.failures_by_rule:
         lines += ["| Rule | Critical | Major | Minor |", "|---|---|---|---|"]
@@ -101,10 +112,72 @@ def render_run(manifest: dict[str, Any], records: list[dict[str, Any]]) -> str:
             f"**Trace:** `{r.get('trace_id', 'n/a')}`",
             "",
         ]
+        attempts = r.get("attempts") or []
+        if len(attempts) > 1:
+            lines += [
+                f"**First answer (rejected):** {attempts[0].get('answer') or '(none)'}",
+                "",
+                f"**Judge remarks sent with the retry:** {attempts[0].get('remarks') or '(none)'}",
+                "",
+            ]
         for c in r["failed_checks"]:
             lines.append(f"- **{c['severity']}** `{c['rule']}`: {c['reason']}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _judge_section(
+    manifest: dict[str, Any], records: list[dict[str, Any]], m: Metrics
+) -> list[str]:
+    judge = manifest.get("judge")
+    if not judge:
+        return []
+    guides = ", ".join(
+        f"`{team}@{info['sha256'][:12]}`" for team, info in (judge.get("guides") or {}).items()
+    )
+    retry = (
+        "A rejected answer is retried once with the judge's remarks; "
+        if manifest.get("judge_retry")
+        else "Retry was off for this run; "
+    )
+    lines = [
+        "",
+        "## LLM judge",
+        "",
+        f"Judge `{judge.get('model')}` · prompt `{judge.get('prompt_version')}` · "
+        f"groundedness threshold {judge.get('min_groundedness')} · team guides {guides}.",
+        "",
+        f"{retry}an answer the judge still rejects is held as needs_review, never "
+        "returned as correct. Judge checks (`judge_*`) count toward the pass rate.",
+        "",
+        "| Judged runs | Groundedness | Meets team guide | Retried | Fixed on retry | "
+        "Held back | Judge errors | Judge cost |",
+        "|---|---|---|---|---|---|---|---|",
+        f"| {m.judged_runs} | {_pct(m.groundedness)} | {_pct(m.guide_pass_rate)} | "
+        f"{_pct(m.retried)} | {_pct(m.fixed_on_retry)} | {_pct(m.held_back)} | "
+        f"{m.judge_errors} | {_usd(m.judge_cost_usd)} |",
+        "",
+        "### Judge vs rules",
+        "",
+        f"Rules pass but judge fails: {_pct(m.judge_overturned)} · "
+        f"rules fail but judge passes: {_pct(m.judge_rescued)}. "
+        "Review each one by hand: a judge mistake becomes a lesson in the team guide, "
+        "a rule mistake becomes a rule fix.",
+        "",
+    ]
+    rows = []
+    for r in records:
+        verdict = judge_passed(r)
+        if verdict is None or verdict == rules_passed(r):
+            continue
+        side = "rules pass, judge fails" if verdict is False else "rules fail, judge passes"
+        rows.append(f"- `{r['case_id']}` (repeat {r['repeat']}): {side}")
+    rows += [
+        f"- `{r['case_id']}` (repeat {r['repeat']}): judge error: {r['judge']['errors'][0]}"
+        for r in records
+        if (r.get("judge") or {}).get("errors")
+    ]
+    return lines + (rows or ["None."])
 
 
 def render_comparison(
@@ -125,6 +198,8 @@ def render_comparison(
         warnings.append("Rule packs differ: the same answer may be judged differently.")
     if lm["corpus"] != rm["corpus"]:
         warnings.append("Corpus generations differ.")
+    if lm.get("judge") != rm.get("judge"):
+        warnings.append("Judge settings differ: judge checks are not comparable.")
 
     lines = [
         f"# Comparison: {lm['run_id']} vs {rm['run_id']}",

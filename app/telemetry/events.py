@@ -18,6 +18,9 @@ EventName = Literal[
     "tool_call_started",
     "tool_call_finished",
     "verification_result",
+    # AI-written: the LLM judge reviewing an answer (app/evaluation/review.py).
+    "judge_started",
+    "judge_finished",
 ]
 
 # Only these attribute keys may be stored. Question text and document bodies are
@@ -49,6 +52,15 @@ ALLOWED_ATTRIBUTES = frozenset(
         "sources",
         "outcome",
         "cited_chunk_ids",
+        # Judge verdicts as numbers and rule names; remarks and claims stay out of traces.
+        "attempt",
+        "guide",
+        "groundedness",
+        "claims_total",
+        "claims_supported",
+        "expectations_total",
+        "expectations_unmet",
+        "failed_checks",
     }
 )
 MAX_STRING_CHARS = 200

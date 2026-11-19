@@ -18,6 +18,9 @@ class TaskRequest(BaseModel):
     model_profile: Literal["default"] = "default"
     agent: Literal["baseline", "graph"] | None = None  # None: the server's TASK_AGENT
     fixture: str = "baseline"  # mock world state for the engineering tools
+    # Review the answer with the LLM judge against the corpus team's guide before
+    # returning it: one retry with the judge's remarks, then needs_review.
+    judge: bool = False
 
     @field_validator("fixture")
     @classmethod
@@ -69,6 +72,36 @@ class ToolCallRecord(BaseModel):
     duration_ms: float
 
 
+class ReviewAttempt(BaseModel):
+    """One agent answer and the judge's review of it."""
+
+    attempt: int
+    task_id: str
+    trace_id: str
+    question: str  # what the agent was asked; attempt 2 includes the judge's remarks
+    status: TaskStatus  # the agent's own status for this attempt
+    answer: str | None
+    passed: bool | None  # None: not judged (no answer, or the judge failed)
+    checks: list[dict[str, Any]] = []  # judge_grounded / judge_relevant / judge_guide
+    feedback: str = ""  # what was sent to the next attempt
+    judgment: dict[str, Any] | None = None  # claims, expectations, remarks, usage
+    agent_cost_usd: float | None = None
+
+
+class Review(BaseModel):
+    """The judge gate's record for a live task."""
+
+    judge_model: str
+    prompt_version: str
+    guide: str  # "<team>@<sha256 prefix>": which approved guide version graded it
+    guide_path: str
+    passed: bool | None
+    held_for_review: bool  # the judge rejected the final answer: status is needs_review
+    attempts: list[ReviewAttempt]
+    judge_cost_usd: float | None = None
+    total_cost_usd: float | None = None  # every agent attempt + every judge review
+
+
 class TaskResponse(BaseModel):
     task_id: str
     trace_id: str
@@ -87,6 +120,7 @@ class TaskResponse(BaseModel):
     steps: int | None = None  # supervisor visits (graph only)
     repairs: int | None = None  # verifier-driven redrafts (graph only)
     model_calls: int | None = None
+    review: Review | None = None  # set when the request asked for judge=true
 
 
 class UploadedDocument(BaseModel):

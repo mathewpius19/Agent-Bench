@@ -14,7 +14,8 @@ from app.evaluation.dataset import DatasetError, load_dataset, plan_cases
 from app.evaluation.metrics import compute, run_passed
 from app.evaluation.packs import parse_pack
 from app.evaluation.reporting import render_comparison, render_run
-from app.evaluation.runner import AgentRun, RunConfig, load_results, run_suite
+from app.evaluation.review import AgentRun
+from app.evaluation.runner import RunConfig, load_results, run_suite
 from app.evaluation.subject import build_subject
 from app.telemetry.tracing import Tracer
 
