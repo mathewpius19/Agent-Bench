@@ -1,5 +1,6 @@
 """Helpers shared by the baseline and the graph nodes. AI-written plumbing."""
 
+import json
 import re
 from pathlib import Path
 from typing import Any, Protocol
@@ -31,3 +32,22 @@ def alias_evidence(hits: list[Any]) -> dict[str, Any]:
     """Short IDs for the prompt. Real chunk IDs are ~150 characters, which small
     models copy unreliably; aliases map back to the retrieved chunk."""
     return {f"chunk-{i}": hit for i, hit in enumerate(hits, 1)}
+
+
+def tool_result_evidence(call: dict[str, Any], number: int) -> dict[str, Any]:
+    """One successful tool result as an evidence item. AI-written.
+
+    Added to state["evidence"] by the tool node, so the answer can cite a tool
+    result like any passage, and numbers_traceable counts its numbers. `number`
+    is the call's 1-based position, which keeps IDs unique and stable:
+    "tool-call-1:mock_service_metrics".
+    """
+    name = str(call["tool"])
+    record = {"tool": name, "arguments": call.get("arguments"), "output": call.get("output")}
+    return {
+        "chunk_id": f"tool-call-{number}:{name}",
+        "document_id": f"tool:{name}",
+        "source": f"tool:{name}",
+        "text": "Tool result: " + json.dumps(record, sort_keys=True, ensure_ascii=False),
+        "score": 1.0,
+    }

@@ -175,7 +175,7 @@ class FakeAgent:
         self.script = script
         self.calls = 0
 
-    async def run(self, question: str, corpus: str) -> AgentRun:
+    async def run(self, question: str, corpus: str, fixture: str = "baseline") -> AgentRun:
         self.calls += 1
         response = self.script[question]
         if isinstance(response, Exception):

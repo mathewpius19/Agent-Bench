@@ -1,6 +1,6 @@
 """Request and response contracts for the HTTP API."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -47,6 +47,17 @@ class Usage(BaseModel):
     latency_ms: float
 
 
+class ToolCallRecord(BaseModel):
+    """One executed tool call, as the agent saw it. Outputs are mock/sanitized data."""
+
+    tool: str
+    status: str
+    arguments: dict[str, Any] = {}
+    output: dict[str, Any] | None = None
+    error: str | None = None
+    duration_ms: float
+
+
 class TaskResponse(BaseModel):
     task_id: str
     trace_id: str
@@ -55,6 +66,7 @@ class TaskResponse(BaseModel):
     insufficient_evidence: bool | None
     citations: list[Citation]
     tools_used: list[str] = []
+    tool_calls: list[ToolCallRecord] = []
     verification: Verification
     usage: Usage
     prompt_version: str

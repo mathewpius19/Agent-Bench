@@ -38,7 +38,7 @@ class Agent(Protocol):
     @property
     def description(self) -> dict[str, Any]: ...
 
-    async def run(self, question: str, corpus: str) -> AgentRun: ...
+    async def run(self, question: str, corpus: str, fixture: str = "baseline") -> AgentRun: ...
 
 
 @dataclass
@@ -87,10 +87,11 @@ async def run_suite(
             "repeat": repeat,
             "question": item.case.question,
             "corpus": corpus,
+            "fixture": item.case.fixture,
         }
         async with gate:
             try:
-                result = await agent.run(item.case.question, corpus)
+                result = await agent.run(item.case.question, corpus, item.case.fixture)
             except Exception as exc:  # noqa: BLE001 - one broken case must not stop the run
                 return {
                     **record,

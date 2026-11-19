@@ -11,3 +11,4 @@ data/corpora/*/index/
 data/rulepacks/
 reports/
 .DS_Store
+data/ledger/

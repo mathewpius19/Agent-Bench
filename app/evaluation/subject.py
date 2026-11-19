@@ -8,7 +8,7 @@ AI-written plumbing. Where each field comes from:
                                                                  looked up in the corpus index
   tools_called                                                <- TaskResponse.tools_used + trace
                                                                  tool_call_finished.tool
-  tool_outputs                                                <- not recorded yet (no tool loop)
+  tool_outputs                                                <- TaskResponse.tool_calls (status ok)
   question                                                    <- the eval case
 """
 
@@ -52,7 +52,7 @@ def build_subject(
         # out, so its numbers become untraceable: the check fails closed.
         evidence_texts=tuple(chunk_texts[cid] for cid in retrieved_ids if cid in chunk_texts),
         tools_called=tuple(dict.fromkeys(tools)),
-        tool_outputs=(),
+        tool_outputs=tuple(c.output for c in task.tool_calls if c.status == "ok" and c.output),
         latency_ms=task.usage.latency_ms,
         cost_usd=task.usage.estimated_cost_usd,
         question=question,
