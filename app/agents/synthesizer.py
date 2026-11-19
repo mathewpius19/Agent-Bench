@@ -8,7 +8,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from app.agents.common import NO_EVIDENCE_ANSWER, alias_evidence
+from app.agents.common import NO_EVIDENCE_ANSWER, alias_evidence, is_superseded
 from app.agents.deps import NodeDeps
 from app.agents.graph import NodeFn
 from app.agents.state import AgentState
@@ -128,6 +128,26 @@ def make_synthesize_node(deps: NodeDeps) -> NodeFn:
                 },
                 "verification": None,
             }
+        repairs = state.get("repairs", 0)
+        previous, verification = state.get("draft"), state.get("verification")
+        repairing = bool(previous and verification and not verification["passed"])
+        if repairing:
+            # Feedback alone did not stop the model citing a superseded chunk it could
+            # still see (eval eng-015, 3 of 3 runs). On the repair pass, remove those
+            # chunks from what the model is shown, so it cannot cite them again.
+            # Added by AI at the learner's request.
+            evidence = [e for e in evidence if not is_superseded(e["text"])]
+            if not evidence:
+                return {
+                    "draft": {
+                        "answer": NO_EVIDENCE_ANSWER,
+                        "cited_chunk_ids": [],
+                        "insufficient_evidence": True,
+                    },
+                    "verification": None,
+                    "repairs": repairs + 1,
+                }
+
         aliases = alias_evidence(evidence)
         real_to_alias = {e["chunk_id"]: a for a, e in aliases.items()}
 
@@ -137,9 +157,7 @@ def make_synthesize_node(deps: NodeDeps) -> NodeFn:
         ]
         messages = build_answer_messages(state["question"], prompt_evidence)
 
-        repairs = state.get("repairs", 0)
-        previous, verification = state.get("draft"), state.get("verification")
-        if previous and verification and not verification["passed"]:
+        if repairing and previous and verification:
             cited_aliases = [
                 real_to_alias[c] for c in previous["cited_chunk_ids"] if c in real_to_alias
             ]

@@ -1,9 +1,18 @@
 """Helpers shared by the baseline and the graph nodes. AI-written plumbing."""
 
+import re
 from pathlib import Path
 from typing import Any, Protocol
 
 NO_EVIDENCE_ANSWER = "The indexed documents contain no passages relevant to this question."
+
+# A document can mark itself superseded with a header line like
+# "Status: superseded by the payments service document". Matched per chunk text.
+SUPERSEDED_PATTERN = re.compile(r"^\s*status:\s*superseded\b", re.IGNORECASE | re.MULTILINE)
+
+
+def is_superseded(text: str) -> bool:
+    return SUPERSEDED_PATTERN.search(text) is not None
 
 
 class EvidenceSearcher(Protocol):

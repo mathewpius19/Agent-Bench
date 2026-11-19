@@ -8,17 +8,13 @@ same rule engine as the offline evals (numbers_traceable), so the check that
 scores a run in evals is the check that blocks a bad answer live.
 """
 
-import re
 from typing import Any
 
+from app.agents.common import SUPERSEDED_PATTERN
 from app.agents.deps import NodeDeps
 from app.agents.graph import NodeFn
 from app.agents.state import AgentState, Draft, Evidence, VerificationResult
 from app.evaluation.rules import EvalSubject, evaluate
-
-# A document can mark itself superseded with a header line like
-# "Status: superseded by the payments service document". Matched per chunk text.
-SUPERSEDED_PATTERN = re.compile(r"^\s*status:\s*superseded\b", re.IGNORECASE | re.MULTILINE)
 
 
 def verify_draft(

@@ -182,19 +182,21 @@ async def test_synthesize_traces_the_model_call() -> None:
     assert (finished.attributes["input_tokens"], finished.attributes["output_tokens"]) == (500, 30)
 
 
+FAILED_SUPERSEDED = {
+    "passed": False,
+    "reasons": ["cites superseded document(s) ['payments-legacy-runbook.md']"],
+}
+
+
 async def test_repair_sends_the_failed_draft_and_reasons_back() -> None:
     llm = ScriptedLLM(reply("Payments allows two attempts.", ["chunk-1"]))
-    failed = {
-        "passed": False,
-        "reasons": ["cites superseded document(s) ['payments-legacy-runbook.md']"],
-    }
     previous = {
         "answer": "Four attempts.",
-        "cited_chunk_ids": [LEGACY],
+        "cited_chunk_ids": [CURRENT, LEGACY],
         "insufficient_evidence": False,
     }
     update = await make_synthesize_node(deps(llm=llm))(
-        state(evidence=evidence(*HITS), draft=previous, verification=failed, repairs=0)
+        state(evidence=evidence(*HITS), draft=previous, verification=FAILED_SUPERSEDED, repairs=0)
     )
 
     assert update["repairs"] == 1
@@ -202,10 +204,44 @@ async def test_repair_sends_the_failed_draft_and_reasons_back() -> None:
     [messages] = llm.sent
     assert len(messages) == 4
     assert messages[2]["role"] == "assistant"
-    assert json.loads(messages[2]["content"])["cited_chunk_ids"] == [
-        "chunk-2"
-    ]  # aliases, not real IDs
+    # The old draft is shown with aliases, not real IDs. The superseded chunk
+    # is no longer in the evidence, so its citation drops out.
+    assert json.loads(messages[2]["content"])["cited_chunk_ids"] == ["chunk-1"]
     assert "superseded" in messages[3]["content"]
+
+
+async def test_repair_hides_superseded_chunks_from_the_model() -> None:
+    llm = ScriptedLLM(reply("Payments allows two attempts.", ["chunk-1"]))
+    previous = {"answer": "Four.", "cited_chunk_ids": [LEGACY], "insufficient_evidence": False}
+    await make_synthesize_node(deps(llm=llm))(
+        state(evidence=evidence(*HITS), draft=previous, verification=FAILED_SUPERSEDED)
+    )
+
+    [messages] = llm.sent
+    sent = json.loads(messages[1]["content"])["evidence"]
+    assert [e["source"] for e in sent] == ["payments.md"]
+    assert "superseded" not in messages[1]["content"].lower()
+
+
+async def test_first_pass_still_shows_every_chunk() -> None:
+    llm = ScriptedLLM(reply("Two.", ["chunk-1"]))
+    await make_synthesize_node(deps(llm=llm))(state(evidence=evidence(*HITS)))
+
+    sent = json.loads(llm.sent[0][1]["content"])["evidence"]
+    assert [e["source"] for e in sent] == ["payments.md", "payments-legacy-runbook.md"]
+
+
+async def test_repair_with_only_superseded_evidence_abstains() -> None:
+    llm = ScriptedLLM()
+    previous = {"answer": "Four.", "cited_chunk_ids": [LEGACY], "insufficient_evidence": False}
+    update = await make_synthesize_node(deps(llm=llm))(
+        state(evidence=evidence(HITS[1]), draft=previous, verification=FAILED_SUPERSEDED)
+    )
+
+    assert update["draft"]["insufficient_evidence"] is True
+    assert update["draft"]["cited_chunk_ids"] == []
+    assert update["repairs"] == 1
+    assert llm.sent == []
 
 
 async def test_invalid_model_reply_goes_to_review() -> None:
