@@ -4,6 +4,8 @@ Layout: <corpora_dir>/<name>/docs/*.md|*.txt and <corpora_dir>/<name>/index/.
 Names are slugs, so a request can never point outside the corpora root.
 """
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -105,3 +107,19 @@ def build_index(
         "chunks": len(chunks),
         "generation": manifest.name.split(".")[0],
     }
+
+
+def load_chunk_texts(paths: CorpusPaths) -> tuple[str, dict[str, str]]:
+    """Current index generation and its chunk_id -> text map, checksum-verified.
+
+    Used by evals to recover the exact passages a run retrieved; traces store
+    chunk IDs only. Chunk IDs embed the document hash, so text never drifts.
+    """
+    generation = (paths.index / "CURRENT").read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"[0-9a-f]{32}", generation):
+        raise ValueError("invalid index pointer")
+    manifest = json.loads((paths.index / f"{generation}.manifest.json").read_text("utf-8"))
+    data = (paths.index / f"{generation}.chunks.json").read_bytes()
+    if hashlib.sha256(data).hexdigest() != manifest.get("chunks_sha256"):
+        raise ValueError("chunk metadata checksum mismatch")
+    return generation, {str(c["chunk_id"]): str(c["text"]) for c in json.loads(data)}

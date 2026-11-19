@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException
 
-from app.agents.baseline import EvidenceSearcher
+from app.agents.common import EvidenceSearcher
 from app.core.config import Settings
 from app.llm.client import LLMClient, OllamaClient, OpenRouterClient
 from app.rag.corpus import CorpusPaths, corpus_paths

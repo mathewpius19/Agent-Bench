@@ -31,7 +31,7 @@ AMOUNT_PATTERN = re.compile(
     \$?                              # optional dollar sign
     (?P<whole>\d{1,3}(?:,\d{3})+|\d+) # 1,248,300  or  2750
     (?P<fraction>\.\d+)?             # optional .00 (a final "." alone is not matched)
-    (?![A-Za-z0-9\-])                # not followed by a letter, digit or -
+    (?![A-Za-z0-9]|-\d)              # not followed by a letter, digit, or "-digit"
     (?P<close>\))?                   # optional ")"
     """,
     re.VERBOSE,
@@ -52,6 +52,7 @@ class EvalSubject:
     tool_outputs: tuple[dict[str, Any], ...] = ()
     latency_ms: float | None = None
     cost_usd: float | None = None
+    question: str | None = None  # numbers the user supplied count as traceable
 
 
 @dataclass(frozen=True)
@@ -230,14 +231,14 @@ def _forbidden_claim(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]
 def _cites_source(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
     """Pass if params["source"] is in s.cited_sources."""
     source = params["source"]
-    return source in s.cited_sources, f"Cited sources: {s.cited_sources}"
+    return source in s.cited_sources, f"cited: {list(s.cited_sources)}"
 
 
 @rule("not_cites_source", severity="critical")
 def _not_cites_source(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
     """Pass if params["source"] is NOT in s.cited_sources."""
     source = params["source"]
-    return source not in s.cited_sources, f"{source} is part of cited sources:"
+    return source not in s.cited_sources, f"cited: {list(s.cited_sources)}"
 
 
 @rule("retrieved_source")
@@ -275,7 +276,8 @@ def _amount_equals(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
 def _numbers_traceable(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
     """Every amount in the answer must appear in the evidence or tool outputs.
 
-    Sources of truth: extract_amounts() over each evidence text, plus every
+    Sources of truth: extract_amounts() over each evidence text and the question
+    (a figure the user supplied is not invented), plus every
     number found anywhere in s.tool_outputs (walk nested dicts/lists; numeric
     values via Decimal(str(v)), strings via extract_amounts). Compare with
     abs() so "-310" in a tool output supports "310 unexplained". No answer, or
@@ -288,7 +290,7 @@ def _numbers_traceable(params: dict[str, Any], s: EvalSubject) -> tuple[bool, st
         return True, "answer states no amounts"
 
     known: set[Decimal] = set()
-    for text in s.evidence_texts:
+    for text in (*s.evidence_texts, s.question or ""):
         known.update(abs(amount) for amount in extract_amounts(text))
     for output in s.tool_outputs:
         known.update(abs(number) for number in _numbers_in(output))

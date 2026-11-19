@@ -60,6 +60,10 @@ class TaskResponse(BaseModel):
     prompt_version: str
     corpus: str = "engineering-docs"
     error: str | None = None
+    agent: Literal["baseline", "graph"] = "baseline"
+    steps: int | None = None  # supervisor visits (graph only)
+    repairs: int | None = None  # verifier-driven redrafts (graph only)
+    model_calls: int | None = None
 
 
 class UploadedDocument(BaseModel):

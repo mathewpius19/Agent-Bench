@@ -6,6 +6,19 @@ so the API can be wired up; the body of `parse_grounded_answer` is yours.
 
 import json
 from dataclasses import dataclass
+from typing import Any
+
+from app.agents.common import NO_EVIDENCE_ANSWER, alias_evidence
+from app.agents.deps import NodeDeps
+from app.agents.graph import NodeFn
+from app.agents.state import AgentState
+from app.llm.client import LLMError
+from app.llm.prompts import (
+    ANSWER_PROMPT_VERSION,
+    ANSWER_SCHEMA,
+    add_repair_feedback,
+    build_answer_messages,
+)
 
 REQUIRED_KEYS = {"answer", "cited_chunk_ids", "insufficient_evidence"}
 
@@ -71,3 +84,115 @@ def parse_grounded_answer(raw_text: str, evidence_ids: set[str]) -> GroundedAnsw
         cited_chunk_ids=tuple(dict.fromkeys(cited)),
         insufficient_evidence=insufficient,
     )
+
+
+# --- Graph node -----------------------------------------------------------------
+
+
+def make_synthesize_node(deps: NodeDeps) -> NodeFn:
+    async def synthesize(state: AgentState) -> dict[str, Any]:
+        """Draft an answer from state["evidence"], or repair the last draft.
+
+        Rules (tests/unit/test_graph_nodes.py checks each one):
+        1. No evidence -> no model call. Return {"draft": {"answer": NO_EVIDENCE_ANSWER,
+           "cited_chunk_ids": [], "insufficient_evidence": True}, "verification": None}.
+        2. aliases = alias_evidence(evidence). Prompt evidence uses the alias as
+           chunk_id, plus text, source and score. Real IDs never reach the model.
+        3. messages = build_answer_messages(question, prompt_evidence).
+        4. Repair: if state has a draft AND a failed verification, append feedback with
+           add_repair_feedback(messages, <previous draft as JSON>, <verification reasons>)
+           and count it: repairs = state repairs + 1. Otherwise repairs is unchanged.
+           The previous draft JSON must use aliases again (map real IDs back), so the
+           model sees the IDs it was given.
+        5. Call deps.llm.generate(messages, response_schema=ANSWER_SCHEMA) inside
+           deps.tracer.span("model_call_started", "model_call_finished",
+           model=deps.llm.model, prompt_version=ANSWER_PROMPT_VERSION), and put
+           input_tokens, output_tokens and cost_usd in the yielded dict.
+           Then deps.usage.add(response).
+        6. parse_grounded_answer(response.text, set(aliases)). Map cited aliases back
+           to real chunk IDs for the draft.
+        7. Return {"draft": {...}, "verification": None, "repairs": repairs}.
+           Clearing verification makes the supervisor route to verify again.
+        8. AnswerValidationError -> {"outcome": "needs_review", "error": str(exc),
+           "verification": {"passed": False, "reasons": [str(exc)]}}.
+           LLMError -> {"outcome": "failed", "error": str(exc)}.
+        """
+
+        evidence = state.get("evidence", [])
+        if not evidence:
+            return {
+                "draft": {
+                    "answer": NO_EVIDENCE_ANSWER,
+                    "cited_chunk_ids": [],
+                    "insufficient_evidence": True,
+                },
+                "verification": None,
+            }
+        aliases = alias_evidence(evidence)
+        real_to_alias = {e["chunk_id"]: a for a, e in aliases.items()}
+
+        prompt_evidence = [
+            {"chunk_id": a, "text": e["text"], "source": e["source"], "score": e["score"]}
+            for a, e in aliases.items()
+        ]
+        messages = build_answer_messages(state["question"], prompt_evidence)
+
+        repairs = state.get("repairs", 0)
+        previous, verification = state.get("draft"), state.get("verification")
+        if previous and verification and not verification["passed"]:
+            cited_aliases = [
+                real_to_alias[c] for c in previous["cited_chunk_ids"] if c in real_to_alias
+            ]
+            previous_json = json.dumps({**previous, "cited_chunk_ids": cited_aliases})
+            messages = add_repair_feedback(messages, previous_json, verification["reasons"])
+            repairs += 1
+        try:
+            with deps.tracer.span(
+                "model_call_started",
+                "model_call_finished",
+                model=deps.llm.model,
+                prompt_version=ANSWER_PROMPT_VERSION,
+            ) as call:
+                response = await deps.llm.generate(messages, response_schema=ANSWER_SCHEMA)
+                call["input_tokens"] = response.input_tokens
+                call["output_tokens"] = response.output_tokens
+                call["cost_usd"] = response.cost_usd
+        except LLMError as exc:
+            return {"outcome": "failed", "error": str(exc)}
+        deps.usage.add(response)
+
+        try:
+            grounded = parse_grounded_answer(response.text, set(aliases))
+        except AnswerValidationError as exc:
+            return {
+                "outcome": "needs_review",
+                "error": str(exc),
+                "verification": {"passed": False, "reasons": [str(exc)]},
+            }
+        return {
+            "draft": {
+                "answer": grounded.answer,
+                "cited_chunk_ids": [aliases[c]["chunk_id"] for c in grounded.cited_chunk_ids],
+                "insufficient_evidence": grounded.insufficient_evidence,
+            },
+            "verification": None,
+            "repairs": repairs,
+        }
+
+    return synthesize
+
+
+__all__ = [
+    "ANSWER_PROMPT_VERSION",
+    "ANSWER_SCHEMA",
+    "NO_EVIDENCE_ANSWER",
+    "AgentState",
+    "AnswerValidationError",
+    "GroundedAnswer",
+    "LLMError",
+    "add_repair_feedback",
+    "alias_evidence",
+    "build_answer_messages",
+    "make_synthesize_node",
+    "parse_grounded_answer",
+]

@@ -73,6 +73,7 @@ def one(check: dict[str, Any], s: EvalSubject | None = None) -> CheckResult:
         ("paid $2,000.00.", ["2000.00"]),
         ("check #4471 (txn GL-10-0233) on 2026-10-31 for INV42", []),
         ("three attempts, no digits", []),
+        ("a 2-second timeout and a 15-minute lockout", ["2", "15"]),
         ("", []),
     ],
 )
@@ -261,6 +262,30 @@ def test_numbers_traceable_uses_evidence_text_and_sign_insensitive_match() -> No
         tool_outputs=({"unexplained": "-310.00"},),
     )
     assert one({"rule": "numbers_traceable"}, s).passed is True
+
+
+def test_numbers_traceable_accepts_figures_from_the_question() -> None:
+    s = subject(
+        answer="At 1,450 ms the payments service exceeds the 800 ms threshold.",
+        evidence_texts=("If payments p95 latency is above 800 ms ...",),
+        tool_outputs=(),
+        question="Payments p95 latency is 1,450 ms. What is the likely cause?",
+    )
+    assert one({"rule": "numbers_traceable"}, s).passed is True
+    assert (
+        one(
+            {"rule": "numbers_traceable"},
+            subject(answer=s.answer, evidence_texts=s.evidence_texts, tool_outputs=()),
+        ).passed
+        is False
+    )
+
+
+def test_source_reasons_list_what_was_cited() -> None:
+    assert (
+        one({"rule": "not_cites_source", "source": "recon-policy.md"}).reason
+        == "cited: ['recon-policy.md']"
+    )
 
 
 @pytest.mark.parametrize("answer", [None, "No amounts in this answer."])

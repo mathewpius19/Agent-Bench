@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
 from app.agents.baseline import run_baseline_task
+from app.agents.orchestrator import run_graph_task
 from app.api.dependencies import (
     RetrieverFactory,
     get_llm_client,
@@ -55,16 +56,33 @@ async def create_task(
     traces: TraceStore = Depends(get_trace_store),
 ) -> JSONResponse:
     retriever = retrievers(payload.corpus)
-    task = await run_baseline_task(
-        payload.question,
-        retriever=retriever,
-        llm=llm,
-        top_k=settings.retrieval_top_k,
-        timeout_seconds=settings.task_timeout_seconds,
-        docs_dir=str(resolve_corpus(settings, payload.corpus).docs),
-        corpus=payload.corpus,
-        trace_store=traces,
-    )
+    docs_dir = str(resolve_corpus(settings, payload.corpus).docs)
+    if settings.task_agent == "graph":
+        task = await run_graph_task(
+            payload.question,
+            retriever=retriever,
+            llm=llm,
+            top_k=settings.retrieval_top_k,
+            timeout_seconds=settings.task_timeout_seconds,
+            docs_dir=docs_dir,
+            corpus=payload.corpus,
+            # The request may lower the limits, never raise them past the server caps.
+            max_steps=min(payload.max_steps, settings.max_graph_steps),
+            max_tool_calls=settings.max_tool_calls if payload.allow_tools else 0,
+            allow_tools=payload.allow_tools,
+            trace_store=traces,
+        )
+    else:
+        task = await run_baseline_task(
+            payload.question,
+            retriever=retriever,
+            llm=llm,
+            top_k=settings.retrieval_top_k,
+            timeout_seconds=settings.task_timeout_seconds,
+            docs_dir=docs_dir,
+            corpus=payload.corpus,
+            trace_store=traces,
+        )
     TASKS.put(task)
     return JSONResponse(status_code=HTTP_STATUS[task.status], content=task.model_dump())
 

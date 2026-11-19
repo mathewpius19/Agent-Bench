@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     traces_dir: str = "./reports/traces"
     # Required for upload endpoints. Unset means uploads are disabled.
     admin_api_key: SecretStr | None = None
+    # Which agent serves POST /v1/tasks. Switch to "graph" once its nodes are implemented.
+    task_agent: Literal["baseline", "graph"] = "baseline"
     max_graph_steps: int = 8
     max_tool_calls: int = 4
     task_timeout_seconds: float = 60

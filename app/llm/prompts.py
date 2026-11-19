@@ -57,3 +57,31 @@ def build_answer_messages(
             "content": json.dumps({"question": question, "evidence": evidence}, ensure_ascii=False),
         },
     ]
+
+
+REPAIR_PROMPT_VERSION = "repair-v1"
+
+
+def add_repair_feedback(
+    messages: list[dict[str, str]], previous_answer: str, reasons: list[str]
+) -> list[dict[str, str]]:
+    """Append the failed answer and the verifier's reasons, asking for a corrected answer.
+
+    AI-written. The system prompt is unchanged, so the same rules still apply.
+    The previous answer goes in as the assistant turn it was; reasons are plain
+    verifier output, never document text, so no untrusted content is added.
+    """
+    feedback = "\n".join(f"- {reason}" for reason in reasons) or "- (no reason given)"
+    return [
+        *messages,
+        {"role": "assistant", "content": previous_answer},
+        {
+            "role": "user",
+            "content": (
+                "Your previous answer failed automated verification:\n"
+                f"{feedback}\n\n"
+                "Answer the same question again. Fix every problem listed. Follow all rules "
+                "in the system message and respond with the same JSON format."
+            ),
+        },
+    ]
