@@ -21,6 +21,21 @@ Respond with a single JSON object and nothing else. No markdown and no code fenc
 When "insufficient_evidence" is true and nothing supports an answer, "cited_chunk_ids" must be []."""
 
 
+# JSON schema for the answer reply. Ollama takes it as `format`; OpenRouter as
+# `response_format`. Constrained decoding shapes the JSON; it does not make the
+# cited IDs correct. The synthesizer still validates every reply.
+ANSWER_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string", "minLength": 1},
+        "cited_chunk_ids": {"type": "array", "items": {"type": "string"}},
+        "insufficient_evidence": {"type": "boolean"},
+    },
+    "required": ["answer", "cited_chunk_ids", "insufficient_evidence"],
+    "additionalProperties": False,
+}
+
+
 def build_answer_messages(
     question: str,
     evidence: list[dict[str, str | int | float]],

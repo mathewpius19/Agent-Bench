@@ -19,6 +19,6 @@ def load_document(path: Path) -> str:
 
 
 if __name__ == "__main__":
-    text = load_document(Path("data/docs/inventory.md"))
+    text = load_document(Path("data/corpora/engineering-docs/docs/inventory.md"))
     chunks = chunk_document(text, 4, 0)
     print("chunks", chunks)

@@ -1,14 +1,21 @@
-.PHONY: setup check format test
-PY_SOURCES = app/rag app/llm scripts/ingest.py scripts/search.py tests/unit tests/integration
+.PHONY: setup check format test ingest serve acceptance
+PY_SOURCES = app scripts/ingest.py scripts/search.py scripts/rulepack.py tests
+MYPY_SOURCES = app/rag app/llm app/agents app/api app/core app/tools app/telemetry app/evaluation app/main.py scripts/ingest.py scripts/search.py scripts/rulepack.py
 setup:
 	uv sync --locked --extra rag
 check:
 	uv run --locked --extra rag ruff check $(PY_SOURCES)
 	uv run --locked --extra rag ruff format --check $(PY_SOURCES)
-	uv run --locked --extra rag mypy app/rag app/llm scripts/ingest.py scripts/search.py
-	uv run --locked --extra rag pytest tests/unit tests/integration -q
+	uv run --locked --extra rag mypy $(MYPY_SOURCES)
+	uv run --locked --extra rag pytest -q
 format:
 	uv run --locked --extra rag ruff check --fix $(PY_SOURCES)
 	uv run --locked --extra rag ruff format $(PY_SOURCES)
 test:
-	uv run --locked --extra rag pytest tests/unit tests/integration -q
+	uv run --locked --extra rag pytest -q
+ingest:
+	uv run --locked --extra rag python -m scripts.ingest $(if $(CORPUS),--corpus $(CORPUS),)
+serve:
+	uv run --locked --extra rag uvicorn app.main:app --host 127.0.0.1 --port 8000
+acceptance:
+	AGENTBENCH_LIVE_LLM=1 uv run --locked --extra rag pytest -q tests/integration/test_baseline_live.py

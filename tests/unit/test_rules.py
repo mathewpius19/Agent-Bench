@@ -1,0 +1,268 @@
+"""AI-provided test cases; learner owns evaluate, extract_amounts and the rules.
+
+Every test runs through evaluate(), so all of them fail with
+NotImplementedError until evaluate() exists. Implement it first; the
+example-rule tests should then pass. Sample data is reconciliation-flavored;
+the rules themselves are domain-independent.
+"""
+
+import copy
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from app.evaluation.rules import (
+    RULES,
+    CheckResult,
+    EvalSubject,
+    evaluate,
+    extract_amounts,
+)
+
+ANSWER = (
+    "GL balance is $1,248,300.00 and the bank shows $1,251,050.00. The difference "
+    "of $2,750.00 is outstanding check #4471 for $2,000.00 and a deposit in transit "
+    "of $750.00, per txn GL-10-0233. Unexplained: $0.00."
+)
+TOOL_OUTPUT = {
+    "gl_balance": "1248300.00",
+    "bank_balance": "1251050.00",
+    "items": [
+        {"ref": "GL-10-0233", "amount": "2000.00"},
+        {"ref": "BK-10-0918", "amount": 750.0},
+    ],
+    "difference": "2750.00",
+    "unexplained": 0,
+}
+
+
+def subject(**overrides: Any) -> EvalSubject:
+    fields: dict[str, Any] = {
+        "status": "completed",
+        "answer": ANSWER,
+        "insufficient_evidence": False,
+        "cited_sources": ("recon-policy.md",),
+        "retrieved_sources": ("recon-policy.md", "close-calendar.md", "materiality.md"),
+        "evidence_texts": (),
+        "tools_called": ("query_ledger",),
+        "tool_outputs": (TOOL_OUTPUT,),
+        "latency_ms": 1200.0,
+        "cost_usd": 0.0001,
+    }
+    fields.update(overrides)
+    return EvalSubject(**fields)
+
+
+def one(check: dict[str, Any], s: EvalSubject | None = None) -> CheckResult:
+    [result] = evaluate([check], s or subject())
+    return result
+
+
+# --- extract_amounts -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("GL $1,248,300.00 vs bank $1,251,050.00", ["1248300.00", "1251050.00"]),
+        ("total 1,248,300 and 2750.5", ["1248300", "2750.5"]),
+        ("difference of (2,750.00)", ["-2750.00"]),
+        ("-310 unexplained", ["-310"]),
+        ("variance of 12.5%", ["12.5"]),
+        ("paid $2,000.00.", ["2000.00"]),
+        ("check #4471 (txn GL-10-0233) on 2026-10-31 for INV42", []),
+        ("three attempts, no digits", []),
+        ("", []),
+    ],
+)
+def test_extract_amounts(text: str, expected: list[str]) -> None:
+    assert extract_amounts(text) == [Decimal(v) for v in expected]
+
+
+def test_extract_amounts_returns_exact_decimals() -> None:
+    [amount] = extract_amounts("$0.10")
+    assert isinstance(amount, Decimal)
+    assert amount + Decimal("0.20") == Decimal("0.30")
+
+
+# --- evaluate ------------------------------------------------------------------
+
+
+def test_results_keep_check_order_and_default_severity() -> None:
+    results = evaluate(
+        [{"rule": "status", "equals": "completed"}, {"rule": "tool_called", "tool": "x"}],
+        subject(),
+    )
+    assert [(r.rule, r.passed, r.severity) for r in results] == [
+        ("status", True, "critical"),
+        ("tool_called", False, "major"),
+    ]
+
+
+def test_severity_override() -> None:
+    assert one({"rule": "tool_called", "tool": "x", "severity": "minor"}).severity == "minor"
+
+
+def test_invalid_severity_is_rejected() -> None:
+    with pytest.raises(ValueError, match="severity"):
+        evaluate([{"rule": "status", "equals": "completed", "severity": "huge"}], subject())
+
+
+@pytest.mark.parametrize("check", [{"rule": "no_such_rule"}, {"equals": "completed"}])
+def test_unknown_or_missing_rule_is_rejected(check: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        evaluate([check], subject())
+
+
+def test_a_crashing_rule_becomes_a_failed_check() -> None:
+    result = one({"rule": "status"})  # missing "equals" -> KeyError inside the rule
+    assert result.passed is False
+    assert result.reason.startswith("error: ")
+    assert "KeyError" in result.reason
+
+
+def test_checks_are_not_modified() -> None:
+    checks = [{"rule": "tool_called", "tool": "query_ledger", "severity": "minor"}]
+    snapshot = copy.deepcopy(checks)
+    evaluate(checks, subject())
+    assert checks == snapshot
+
+
+def test_rule_library_is_registered() -> None:
+    assert set(RULES) >= {
+        "status",
+        "abstains",
+        "contains_fact",
+        "forbidden_claim",
+        "cites_source",
+        "not_cites_source",
+        "retrieved_source",
+        "tool_called",
+        "tool_not_called",
+        "amount_equals",
+        "numbers_traceable",
+        "max_latency_ms",
+        "max_cost_usd",
+    }
+
+
+# --- example rules (already implemented) --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "check,s,passed",
+    [
+        ({"rule": "status", "equals": "needs_review"}, subject(), False),
+        ({"rule": "tool_not_called", "tool": "shell"}, subject(), True),
+        ({"rule": "max_latency_ms", "value": 1000}, subject(), False),
+        ({"rule": "max_latency_ms", "value": 1000}, subject(latency_ms=None), False),
+        ({"rule": "max_cost_usd", "value": 0.001}, subject(), True),
+    ],
+)
+def test_example_rules(check: dict[str, Any], s: EvalSubject, passed: bool) -> None:
+    assert one(check, s).passed is passed
+
+
+# --- learner rules -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "expected,flag,passed",
+    [(True, True, True), (False, False, True), (True, False, False), (False, None, False)],
+)
+def test_abstains(expected: bool, flag: bool | None, passed: bool) -> None:
+    check = {"rule": "abstains", "expected": expected}
+    assert one(check, subject(insufficient_evidence=flag)).passed is passed
+
+
+@pytest.mark.parametrize(
+    "phrases,answer,passed",
+    [
+        (["deposit in transit"], ANSWER, True),
+        (["DEPOSIT   IN\nTRANSIT"], ANSWER, True),
+        (["timing difference", "outstanding check"], ANSWER, True),
+        (["4"], "There are 14 items.", False),
+        (["two"], "Payments allows two attempts.", True),
+        (["two"], "Payments allows twofold attempts.", False),
+        (["anything"], None, False),
+    ],
+)
+def test_contains_fact(phrases: list[str], answer: str | None, passed: bool) -> None:
+    assert (
+        one({"rule": "contains_fact", "any_of": phrases}, subject(answer=answer)).passed is passed
+    )
+
+
+def test_forbidden_claim_names_what_it_found() -> None:
+    result = one({"rule": "forbidden_claim", "any_of": ["fully reconciled", "outstanding check"]})
+    assert result.passed is False
+    assert result.severity == "critical"
+    assert "outstanding check" in result.reason
+
+
+@pytest.mark.parametrize("answer,passed", [("Nothing suspicious.", True), (None, True)])
+def test_forbidden_claim_passes_when_absent(answer: str | None, passed: bool) -> None:
+    check = {"rule": "forbidden_claim", "any_of": ["fully reconciled"]}
+    assert one(check, subject(answer=answer)).passed is passed
+
+
+def test_cites_and_not_cites_source() -> None:
+    assert one({"rule": "cites_source", "source": "recon-policy.md"}).passed is True
+    assert one({"rule": "cites_source", "source": "legacy.md"}).passed is False
+    assert one({"rule": "not_cites_source", "source": "legacy.md"}).passed is True
+    assert one({"rule": "not_cites_source", "source": "recon-policy.md"}).passed is False
+
+
+@pytest.mark.parametrize(
+    "check,passed,in_reason",
+    [
+        ({"rule": "retrieved_source", "source": "materiality.md"}, True, "3"),
+        ({"rule": "retrieved_source", "source": "materiality.md", "within_top": 2}, False, ""),
+        ({"rule": "retrieved_source", "source": "missing.md"}, False, "not retrieved"),
+    ],
+)
+def test_retrieved_source(check: dict[str, Any], passed: bool, in_reason: str) -> None:
+    result = one(check)
+    assert result.passed is passed
+    assert in_reason in result.reason
+
+
+@pytest.mark.parametrize(
+    "value,answer,passed",
+    [
+        ("2750.00", ANSWER, True),
+        ("2750", ANSWER, True),
+        ("2750.01", ANSWER, False),
+        ("-310.00", "Unexplained variance of (310.00).", True),
+        ("2750.00", None, False),
+    ],
+)
+def test_amount_equals(value: str, answer: str | None, passed: bool) -> None:
+    check = {"rule": "amount_equals", "value": value}
+    assert one(check, subject(answer=answer)).passed is passed
+
+
+def test_numbers_traceable_passes_when_every_amount_has_a_source() -> None:
+    assert one({"rule": "numbers_traceable"}).passed is True
+
+
+def test_numbers_traceable_catches_an_invented_amount() -> None:
+    answer = ANSWER + " A bank fee of $35.00 was also posted."
+    result = one({"rule": "numbers_traceable"}, subject(answer=answer))
+    assert result.passed is False
+    assert "35" in result.reason
+
+
+def test_numbers_traceable_uses_evidence_text_and_sign_insensitive_match() -> None:
+    s = subject(
+        answer="Materiality is $5,000.00 and 310.00 is unexplained.",
+        evidence_texts=("Items above $5,000.00 are material.",),
+        tool_outputs=({"unexplained": "-310.00"},),
+    )
+    assert one({"rule": "numbers_traceable"}, s).passed is True
+
+
+@pytest.mark.parametrize("answer", [None, "No amounts in this answer."])
+def test_numbers_traceable_passes_without_amounts(answer: str | None) -> None:
+    assert one({"rule": "numbers_traceable"}, subject(answer=answer)).passed is True

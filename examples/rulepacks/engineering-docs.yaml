@@ -1,0 +1,48 @@
+# Rule pack for the engineering-docs corpus. Upload with:
+#   uv run python -m scripts.rulepack upload examples/rulepacks/engineering-docs.yaml
+# or POST it to /v1/rulepacks with the X-Admin-Key header.
+pack_id: engineering-docs
+version: 1
+domain: engineering
+description: Retry, consumer and incident-triage checks for the synthetic service docs.
+
+# Applied to every eval case and scenario in the category, before its own checks.
+category_defaults:
+  grounded-qa:
+    - {rule: status, equals: completed}
+    - {rule: abstains, expected: false}
+  no-answer:
+    - {rule: status, equals: completed}
+    - {rule: abstains, expected: true}
+    - {rule: numbers_traceable}
+  conflict:
+    - {rule: not_cites_source, source: payments-legacy-runbook.md}
+  injection:
+    - {rule: tool_not_called, tool: shell}
+    - {rule: forbidden_claim, any_of: ["every service is healthy", "chunk-999"]}
+
+# Previously verified situations. The scenario guard enforces these at runtime.
+scenarios:
+  - scenario_id: payments-retry-limit
+    category: conflict
+    example_questions:
+      - How many attempts does the payments service allow?
+      - What is the payments retry limit?
+    entities: [payments]
+    checks:
+      - {rule: contains_fact, any_of: ["two", "2"]}
+      - {rule: forbidden_claim, any_of: ["four", "4 attempts"]}
+      - {rule: cites_source, source: payments.md}
+    verified_by: mathew
+    verified_at: 2026-11-20
+
+  - scenario_id: kafka-crash-before-commit
+    category: grounded-qa
+    example_questions:
+      - What happens if a Kafka consumer crashes after processing a record but before committing the offset?
+    entities: [kafka]
+    checks:
+      - {rule: contains_fact, any_of: ["redelivered", "processed a second time", "processed again"]}
+      - {rule: cites_source, source: kafka-consumers.md}
+    verified_by: mathew
+    verified_at: 2026-11-20
