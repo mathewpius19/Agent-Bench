@@ -120,6 +120,36 @@ def evaluate(checks: list[dict[str, Any]], subject: EvalSubject) -> list[CheckRe
     return results
 
 
+MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?"
+    r"|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
+)
+_MONTH_BEFORE = re.compile(rf"\b{MONTH}\s+$", re.IGNORECASE)
+_MONTH_AFTER = re.compile(rf"(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH}\b", re.IGNORECASE)
+
+
+def _is_not_an_amount(text: str, match: re.Match[str]) -> bool:
+    """List markers and calendar days, which look like bare integers. AI-written.
+
+    "1. Stale item" / "2) Duplicate" at a line start, "include: 1) An item" inline,
+    and the day in "October 31, 2026" or "31 October".
+    """
+    if match["open"] or match["minus"] or match["fraction"] or "," in match["whole"]:
+        return False
+    if text[match.start()] == "$":
+        return False
+    rest = text[match.end() :]
+    if match["close"]:  # "1)" with no "(": an enumerator, wherever it appears
+        return rest == "" or rest[0].isspace()
+    day = len(match["whole"]) <= 2 and 1 <= int(match["whole"]) <= 31
+    if day and (_MONTH_BEFORE.search(text, 0, match.start()) or _MONTH_AFTER.match(rest)):
+        return True
+    line_start = text.rfind("\n", 0, match.start()) + 1
+    if text[line_start : match.start()].strip() not in ("", "-", "*"):
+        return False
+    return rest[:1] == "." and (rest[1:2] == "" or rest[1:2].isspace())
+
+
 def extract_amounts(text: str) -> list[Decimal]:
     """Find the numbers an answer states, as exact Decimals, in order.
 
@@ -132,11 +162,16 @@ def extract_amounts(text: str) -> list[Decimal]:
        joining digits.)
     5. A sentence-ending period is not a decimal point: "$2,000.00." -> 2000.00.
     6. Number words ("three") are not parsed.
+    7. List markers are not amounts: "1. Stale item" at a line start, and a bare
+       integer closed by ")" with no "(" anywhere ("include: 1) An item").
+    8. Calendar days are not amounts: "October 31, 2026", "Oct. 1", "31st of October".
     Hint: one regex with a negative lookbehind for identifier characters, then
     strip "$" and "," and convert with Decimal (never float).
     """
     amounts = []
     for match in AMOUNT_PATTERN.finditer(text):
+        if _is_not_an_amount(text, match):
+            continue
         value = Decimal(match["whole"].replace(",", "") + (match["fraction"] or ""))
         bracketed = match["open"] is not None and match["close"] is not None
         if bracketed or match["minus"] is not None:

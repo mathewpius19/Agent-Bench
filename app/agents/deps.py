@@ -10,6 +10,7 @@ from app.agents.common import EvidenceSearcher
 from app.llm.client import LLMClient
 from app.llm.usage import UsageTotals
 from app.telemetry.tracing import Tracer
+from app.tools.registry import ToolContext, ToolRegistry
 
 
 @dataclass
@@ -20,3 +21,7 @@ class NodeDeps:
     docs_dir: str  # corpus docs folder, for display_source()
     top_k: int = 5
     usage: UsageTotals = field(default_factory=UsageTotals)  # add every LLMResponse here
+    # Tool step (Part 3). tools=None means no tools for this task.
+    tools: ToolRegistry | None = None
+    tool_context: ToolContext = field(default_factory=ToolContext)
+    allowed_tools: set[str] | None = None  # None = every registered tool

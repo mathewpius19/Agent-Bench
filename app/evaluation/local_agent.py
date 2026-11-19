@@ -14,7 +14,7 @@ from app.api.dependencies import _build_llm_client, _embedder, _load_retriever
 from app.core.config import Settings
 from app.evaluation.runner import AgentRun
 from app.llm.client import LLMClient
-from app.llm.prompts import ANSWER_PROMPT_VERSION
+from app.llm.prompts import ANSWER_PROMPT_VERSION, TOOL_PROMPT_VERSION
 from app.rag.corpus import corpus_paths
 from app.telemetry.persistence import TraceStore
 
@@ -53,7 +53,7 @@ class BaselineAgent:
             self._retrievers[corpus] = _load_retriever(str(paths.index), generation, embedder)
         return self._retrievers[corpus]
 
-    async def run(self, question: str, corpus: str) -> AgentRun:
+    async def run(self, question: str, corpus: str, fixture: str = "baseline") -> AgentRun:
         paths = corpus_paths(self.settings.corpora_dir, corpus)
         task = await run_baseline_task(
             question,
@@ -78,9 +78,10 @@ class GraphAgent(BaselineAgent):
             "name": "graph",
             "max_steps": self.settings.max_graph_steps,
             "max_tool_calls": self.settings.max_tool_calls,
+            "tool_prompt_version": TOOL_PROMPT_VERSION,
         }
 
-    async def run(self, question: str, corpus: str) -> AgentRun:
+    async def run(self, question: str, corpus: str, fixture: str = "baseline") -> AgentRun:
         paths = corpus_paths(self.settings.corpora_dir, corpus)
         task = await run_graph_task(
             question,
@@ -92,6 +93,8 @@ class GraphAgent(BaselineAgent):
             corpus=corpus,
             max_steps=self.settings.max_graph_steps,
             max_tool_calls=self.settings.max_tool_calls,
+            fixture=fixture,
+            ledger_path=self.settings.ledger_db,
             trace_store=self.traces,
         )
         return AgentRun(task, self.traces.load(task.trace_id))

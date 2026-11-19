@@ -33,6 +33,8 @@ class EvalCase(BaseModel):
     scenario: str | None = Field(default=None, pattern=SLUG)
     checks: list[Check] = Field(default_factory=list, max_length=50)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    # Mock world state for tool calls (app/tools/mock_metrics.py FIXTURES).
+    fixture: str = Field(default="baseline", pattern=SLUG)
 
 
 @dataclass(frozen=True)

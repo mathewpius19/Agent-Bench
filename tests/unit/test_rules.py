@@ -75,6 +75,17 @@ def one(check: dict[str, Any], s: EvalSubject | None = None) -> CheckResult:
         ("three attempts, no digits", []),
         ("a 2-second timeout and a 15-minute lockout", ["2", "15"]),
         ("", []),
+        ("Exceptions:\n1. Stale check for $2,000.00.\n2) Duplicate", ["2000.00"]),
+        ("- 1. first item", []),
+        ("1.5 hours and 2.\n3 items", ["1.5", "2", "3"]),
+        ("There is 1 stale item", ["1"]),
+        ("$1. at line start", ["1"]),
+        ("include: 1) a stale check 2) a duplicate", []),
+        ("as of October 31, 2026 the balance was $10.00", ["2026", "10.00"]),
+        ("on Oct. 1 and the 31st of December", []),
+        ("31 October, then 45 days later", ["45"]),
+        ("(2,750.00) and (3)", ["-2750.00", "-3"]),
+        ("May 2026 total 5", ["2026", "5"]),
     ],
 )
 def test_extract_amounts(text: str, expected: list[str]) -> None:

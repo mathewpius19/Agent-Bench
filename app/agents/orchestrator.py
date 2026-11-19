@@ -26,20 +26,23 @@ from app.agents.common import EvidenceSearcher
 from app.agents.deps import NodeDeps
 from app.agents.graph import GraphNodes, NodeFn, build_graph, recursion_limit
 from app.agents.state import AgentState
-from app.api.schemas import Citation, TaskResponse, TaskStatus, Usage, Verification
+from app.api.schemas import (
+    Citation,
+    TaskResponse,
+    TaskStatus,
+    ToolCallRecord,
+    Usage,
+    Verification,
+)
 from app.core.ids import new_id
 from app.llm.client import LLMClient
 from app.llm.prompts import ANSWER_PROMPT_VERSION
 from app.telemetry.events import EventName
 from app.telemetry.persistence import TraceStore
 from app.telemetry.tracing import Tracer
+from app.tools.registry import TOOL_SETS, ToolContext, ToolRegistry
 
 NodeBuilder = Callable[[NodeDeps], GraphNodes]
-
-
-async def _tools_not_enabled(state: AgentState) -> dict[str, Any]:
-    """Placeholder until the ReAct tool node exists (Part 3): stop the tool loop at once."""
-    return {"tools_done": True}
 
 
 async def _finish(state: AgentState) -> dict[str, Any]:
@@ -51,17 +54,12 @@ def build_nodes(deps: NodeDeps) -> GraphNodes:
     """The real nodes. Imported here so the orchestrator loads even while they are stubs."""
     from app.agents.retrieval import make_retrieve_node
     from app.agents.synthesizer import make_synthesize_node
+    from app.agents.tool_agent import make_tools_node
     from app.agents.verifier import make_verify_node
 
-    try:
-        from app.agents.tool_agent import make_tools_node  # type: ignore[attr-defined]
-
-        tools: NodeFn = make_tools_node(deps)
-    except ImportError:
-        tools = _tools_not_enabled
     return GraphNodes(
         retrieve=make_retrieve_node(deps),
-        tools=tools,
+        tools=make_tools_node(deps),
         synthesize=make_synthesize_node(deps),
         verify=make_verify_node(deps),
         finish=_finish,
@@ -120,6 +118,8 @@ async def run_graph_task(
     max_steps: int = 8,
     max_tool_calls: int = 4,
     allow_tools: bool = True,
+    fixture: str = "baseline",
+    ledger_path: str | None = None,
     trace_store: TraceStore | None = None,
     node_builder: NodeBuilder | None = None,
 ) -> TaskResponse:
@@ -127,7 +127,16 @@ async def run_graph_task(
     tracer = Tracer(task_id, trace_id)
     tracer.record("task_started", question_chars=len(question), corpus=corpus)
     started = time.perf_counter()
-    deps = NodeDeps(retriever=retriever, llm=llm, tracer=tracer, docs_dir=docs_dir, top_k=top_k)
+    deps = NodeDeps(
+        retriever=retriever,
+        llm=llm,
+        tracer=tracer,
+        docs_dir=docs_dir,
+        top_k=top_k,
+        tools=ToolRegistry() if allow_tools and max_tool_calls > 0 else None,
+        tool_context=ToolContext(fixture=fixture, retriever=retriever, ledger_path=ledger_path),
+        allowed_tools=TOOL_SETS.get(corpus),
+    )
     graph = build_graph(_wrap((node_builder or build_nodes)(deps), tracer))
     initial: AgentState = {
         "question": question,
@@ -189,6 +198,7 @@ async def run_graph_task(
         insufficient_evidence=released["insufficient_evidence"] if released else None,
         citations=citations,
         tools_used=tools_used,
+        tool_calls=[ToolCallRecord(**call) for call in final.get("tool_calls", [])],
         verification=Verification(passed=status == "completed", reasons=reasons),
         usage=Usage(
             model=llm.model if usage.calls else None,

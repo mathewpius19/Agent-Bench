@@ -30,9 +30,17 @@ async def run(name: str, args: Any, ctx: ToolContext = CTX, **kw: Any) -> Any:
     return await ToolRegistry().execute(name, args, ctx, **kw)
 
 
-def test_registry_exposes_only_the_four_read_only_tools() -> None:
+def test_registry_exposes_only_read_only_tools() -> None:
     names = ToolRegistry().names
-    assert names == ["mock_service_metrics", "get_service_config", "lookup_runbook", "calculate"]
+    assert names == [
+        "mock_service_metrics",
+        "get_service_config",
+        "lookup_runbook",
+        "calculate",
+        "reconcile_cash_account",
+        "flux_analysis",
+        "get_gl_entries",
+    ]
     assert not {"shell", "bash", "http_request", "exec"} & set(names)
 
 

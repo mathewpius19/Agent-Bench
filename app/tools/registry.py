@@ -14,13 +14,19 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
-from app.tools import docs_lookup, mock_metrics
+from app.tools import docs_lookup, ledger, mock_metrics
 from app.tools.schemas import (
     CalculateInput,
     CalculateOutput,
     ConfigInput,
+    FluxInput,
+    FluxOutput,
+    GLEntriesInput,
+    GLEntriesOutput,
     MetricsInput,
     MetricsOutput,
+    ReconcileInput,
+    ReconcileOutput,
     RunbookInput,
     RunbookOutput,
     ServiceConfigOutput,
@@ -37,6 +43,7 @@ class ToolContext:
 
     fixture: str = "baseline"
     retriever: docs_lookup.EvidenceSearcher | None = None
+    ledger_path: str | None = None  # read-only SQLite ledger for the accounting tools
 
 
 @dataclass(frozen=True)
@@ -96,7 +103,46 @@ DEFAULT_TOOLS: tuple[ToolSpec, ...] = (
         CalculateOutput,
         lambda args, ctx: mock_metrics.calculate(args),
     ),
+    ToolSpec(
+        "reconcile_cash_account",
+        "Bank reconciliation for one cash account and period: the period-end GL (book) "
+        "balance and bank statement balance, outstanding checks, deposits in transit, "
+        "unexplained difference, stale items and possible duplicate entries. Computed "
+        "from the ledger; read-only.",
+        ReconcileInput,
+        ReconcileOutput,
+        lambda args, ctx: ledger.reconcile_cash(args, ctx.ledger_path),
+        max_result_chars=12000,
+    ),
+    ToolSpec(
+        "flux_analysis",
+        "Period-over-period change for one revenue or expense account, whether it exceeds "
+        "the flux policy thresholds, and the GL lines that drove it. Read-only.",
+        FluxInput,
+        FluxOutput,
+        lambda args, ctx: ledger.flux(args, ctx.ledger_path),
+    ),
+    ToolSpec(
+        "get_gl_entries",
+        "General-ledger entries posted to one account in one period (up to 50 rows). "
+        "Activity only, not balances: use reconcile_cash_account for a cash balance. Read-only.",
+        GLEntriesInput,
+        GLEntriesOutput,
+        lambda args, ctx: ledger.gl_entries(args, ctx.ledger_path),
+        max_result_chars=12000,
+    ),
 )
+
+# Which tools each corpus's agent may use. A corpus not listed gets every tool.
+TOOL_SETS: dict[str, set[str]] = {
+    "engineering-docs": {
+        "mock_service_metrics",
+        "get_service_config",
+        "lookup_runbook",
+        "calculate",
+    },
+    "accounting-close": {"reconcile_cash_account", "flux_analysis", "get_gl_entries", "calculate"},
+}
 
 
 class ToolRegistry:

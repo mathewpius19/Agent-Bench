@@ -1,5 +1,5 @@
-.PHONY: setup check format test ingest serve acceptance
-PY_SOURCES = app scripts/ingest.py scripts/search.py scripts/rulepack.py tests
+.PHONY: setup check format test ingest serve acceptance seed-ledger
+PY_SOURCES = app scripts/ingest.py scripts/search.py scripts/rulepack.py scripts/seed_ledger.py tests
 MYPY_SOURCES = app/rag app/llm app/agents app/api app/core app/tools app/telemetry app/evaluation app/main.py scripts/ingest.py scripts/search.py scripts/rulepack.py
 setup:
 	uv sync --locked --extra rag
@@ -19,3 +19,5 @@ serve:
 	uv run --locked --extra rag uvicorn app.main:app --host 127.0.0.1 --port 8000
 acceptance:
 	AGENTBENCH_LIVE_LLM=1 uv run --locked --extra rag pytest -q tests/integration/test_baseline_live.py
+seed-ledger:
+	uv run --locked python -m scripts.seed_ledger

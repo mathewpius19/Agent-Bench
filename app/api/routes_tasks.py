@@ -70,6 +70,7 @@ async def create_task(
             max_steps=min(payload.max_steps, settings.max_graph_steps),
             max_tool_calls=settings.max_tool_calls if payload.allow_tools else 0,
             allow_tools=payload.allow_tools,
+            ledger_path=settings.ledger_db,
             trace_store=traces,
         )
     else:

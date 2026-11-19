@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     default_corpus: str = "engineering-docs"
     rulepacks_dir: str = "./data/rulepacks"
     traces_dir: str = "./reports/traces"
+    ledger_db: str = "./data/ledger/ledger.sqlite"  # build with `make seed-ledger`
     # Required for upload endpoints. Unset means uploads are disabled.
     admin_api_key: SecretStr | None = None
     # Which agent serves POST /v1/tasks. Switch to "graph" once its nodes are implemented.
