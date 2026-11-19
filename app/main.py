@@ -3,7 +3,12 @@
 from fastapi import Depends, FastAPI
 
 from app.api import routes_evals, routes_ingest, routes_rulepacks, routes_tasks, routes_traces
-from app.api.dependencies import RetrieverFactory, get_llm_client, get_retriever_factory, get_settings
+from app.api.dependencies import (
+    RetrieverFactory,
+    get_llm_client,
+    get_retriever_factory,
+    get_settings,
+)
 from app.core.config import Settings
 from app.llm.client import LLMClient
 
