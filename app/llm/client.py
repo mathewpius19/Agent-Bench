@@ -4,6 +4,7 @@
 and `parse_openrouter_response` were AI-written at the learner's request.
 """
 
+import asyncio
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -94,18 +95,43 @@ def parse_openrouter_response(data: dict[str, Any], duration_ms: float) -> LLMRe
     )
 
 
+RETRYABLE = {429, 502, 503}
+MAX_ATTEMPTS = 3
+
+
+def _retry_delay(response: httpx.Response, attempt: int) -> float:
+    """Retry-After (seconds) when the provider sends it, else 1s, 2s. Capped at 10s."""
+    try:
+        return min(float(response.headers["retry-after"]), 10.0)
+    except (KeyError, ValueError):
+        return float(2 ** (attempt - 1))
+
+
 async def _post_json(
     client: httpx.AsyncClient, url: str, payload: dict[str, Any], provider: str
 ) -> dict[str, Any]:
-    try:
-        response = await client.post(url, json=payload)
-    except httpx.TimeoutException as exc:
-        raise LLMError(f"{provider} request timed out") from exc
-    except httpx.HTTPError as exc:
-        raise LLMError(f"Could not reach {provider}") from exc
+    """POST and return the JSON body. Rate limits and overloads are retried, bounded."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            response = await client.post(url, json=payload)
+        except httpx.TimeoutException as exc:
+            raise LLMError(f"{provider} request timed out") from exc
+        except httpx.HTTPError as exc:
+            raise LLMError(f"Could not reach {provider}") from exc
+        if response.status_code not in RETRYABLE or attempt == MAX_ATTEMPTS:
+            break
+        await asyncio.sleep(_retry_delay(response, attempt))
     if response.status_code != 200:
-        # Status only: provider error bodies can echo prompt content.
-        raise LLMError(f"{provider} returned HTTP {response.status_code}")
+        # Status only: provider error bodies can echo prompt content. The exception is
+        # a routing 404 ("no endpoints found..."), which never contains the prompt and
+        # is the only way to tell a bad model ID from an unsupported parameter.
+        detail = ""
+        if response.status_code == 404:
+            try:
+                detail = ": " + str(response.json()["error"]["message"])[:160]
+            except (ValueError, KeyError, TypeError):
+                detail = ""
+        raise LLMError(f"{provider} returned HTTP {response.status_code}{detail}")
     try:
         data = response.json()
     except ValueError as exc:
@@ -170,8 +196,19 @@ class OllamaClient:
             raise LLMError(str(exc)) from exc
 
 
+# model -> its supported request parameters, from OpenRouter's model list. Cached
+# per process: one lookup per model, not per call.
+_SUPPORTED_PARAMETERS: dict[tuple[str, str], frozenset[str] | None] = {}
+
+
 class OpenRouterClient:
-    """OpenRouter Chat Completions. Routes only to endpoints that support the schema."""
+    """OpenRouter Chat Completions. Routes only to endpoints that support the schema.
+
+    Reasoning models (e.g. claude-*-5.x, gpt-5.x) reject `temperature`, and with
+    require_parameters OpenRouter then refuses the whole request (HTTP 404). So
+    temperature is sent only when the model lists it as supported. Without it,
+    answers can vary between runs: eval repeats and pass^k measure that.
+    """
 
     def __init__(
         self,
@@ -197,6 +234,22 @@ class OpenRouterClient:
     def model(self) -> str:
         return self._model
 
+    async def _supported_parameters(self, client: httpx.AsyncClient) -> frozenset[str] | None:
+        """The model's supported parameters, or None if OpenRouter could not say."""
+        key = (str(self._client_args["base_url"]), self._model)
+        if key not in _SUPPORTED_PARAMETERS:
+            found: frozenset[str] | None = None
+            try:
+                response = await client.get("/models")
+                for item in response.json()["data"]:
+                    if item.get("id") == self._model:
+                        found = frozenset(item.get("supported_parameters") or [])
+                        break
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                found = None  # unknown: keep the old behaviour and send temperature
+            _SUPPORTED_PARAMETERS[key] = found
+        return _SUPPORTED_PARAMETERS[key]
+
     async def generate(
         self,
         messages: list[dict[str, str]],
@@ -207,7 +260,6 @@ class OpenRouterClient:
         payload: dict[str, Any] = {
             "model": self._model,
             "messages": messages,
-            "temperature": temperature,
             "stream": False,
         }
         if response_schema is not None:
@@ -216,8 +268,11 @@ class OpenRouterClient:
                 "json_schema": {"name": "response", "strict": True, "schema": response_schema},
             }
             payload["provider"] = {"require_parameters": True}
-        started = time.perf_counter()
         async with httpx.AsyncClient(**self._client_args) as client:
+            supported = await self._supported_parameters(client)
+            if supported is None or "temperature" in supported:
+                payload["temperature"] = temperature
+            started = time.perf_counter()
             data = await _post_json(client, "/chat/completions", payload, "OpenRouter")
         try:
             return parse_openrouter_response(

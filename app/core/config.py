@@ -1,5 +1,14 @@
-"""Application settings loaded from environment variables and `.env`."""
+"""Application settings, loaded only from the server's environment. Never from a browser.
 
+Sources, highest priority first:
+1. Environment variables (e.g. Cloud Run `--set-secrets ADMIN_API_KEY=admin-key:latest`).
+2. `.env` in the working directory (local development only; git-ignored).
+3. Files in SECRETS_DIR, one per setting, named like the field: `admin_api_key`,
+   `openrouter_api_key`. This is the form Secret Manager volume mounts, Vault Agent
+   templates, Kubernetes and Docker secrets produce, so any vault works unchanged.
+"""
+
+import os
 from typing import Literal
 
 from pydantic import SecretStr
@@ -7,7 +16,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore", secrets_dir=os.environ.get("SECRETS_DIR") or None
+    )
     app_env: str = "development"
     log_level: str = "INFO"
     # Each corpus lives in <corpora_dir>/<name>/{docs,index}.
@@ -16,8 +27,13 @@ class Settings(BaseSettings):
     rulepacks_dir: str = "./data/rulepacks"
     traces_dir: str = "./reports/traces"
     ledger_db: str = "./data/ledger/ledger.sqlite"  # build with `make seed-ledger`
-    # Required for upload endpoints. Unset means uploads are disabled.
+    # For machine clients (CLI, CI, scripts) on admin routes, sent as X-Admin-Key.
+    # Unset means only trusted local callers (below) can use admin routes.
     admin_api_key: SecretStr | None = None
+    # Treat requests from this machine (127.0.0.1 / ::1) as the admin, so the local
+    # UI needs no credential. Never enable where a proxy on the same host forwards
+    # outside traffic. Deployed, put an identity proxy (e.g. IAP) in front instead.
+    trust_loopback: bool = False
     # Which agent serves POST /v1/tasks. Switch to "graph" once its nodes are implemented.
     task_agent: Literal["baseline", "graph"] = "baseline"
     max_graph_steps: int = 8

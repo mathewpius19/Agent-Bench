@@ -1,4 +1,4 @@
-.PHONY: setup check format test ingest serve acceptance seed-ledger mcp mcp-http
+.PHONY: setup check format test ingest serve acceptance seed-ledger mcp mcp-http web web-dev
 PY_SOURCES = app scripts/ingest.py scripts/search.py scripts/rulepack.py scripts/seed_ledger.py tests
 MYPY_SOURCES = app/mcp app/rag app/llm app/agents app/api app/core app/tools app/telemetry app/evaluation app/main.py scripts/ingest.py scripts/search.py scripts/rulepack.py
 setup:
@@ -25,3 +25,7 @@ mcp:
 	uv run --locked python -m app.mcp.server
 mcp-http:
 	uv run --locked python -m app.mcp.server --transport http --port 8765
+web:
+	cd web && npm ci && npm run build
+web-dev:
+	cd web && npm run dev

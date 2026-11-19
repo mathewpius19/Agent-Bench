@@ -339,3 +339,29 @@ def gl_entries(args: GLEntriesInput, ledger_path: str | None) -> GLEntriesOutput
 
 
 __all__: list[Any] = ["LedgerError", "flux", "gl_entries", "money", "reconcile_cash"]
+
+
+def list_accounts(ledger_path: str | None) -> list[dict[str, object]]:
+    """Accounts with the periods that have GL activity and bank statements. For the UI."""
+    with closing(_connect(ledger_path)) as db:
+        accounts = db.execute(
+            "SELECT account, name, type FROM accounts ORDER BY account"
+        ).fetchall()
+        periods = db.execute(
+            "SELECT account, period FROM gl_entries GROUP BY account, period ORDER BY period"
+        ).fetchall()
+        statements = db.execute(
+            "SELECT account, period FROM bank_statements ORDER BY period"
+        ).fetchall()
+    return [
+        {
+            "account": row["account"],
+            "name": row["name"],
+            "type": row["type"],
+            "periods": [p["period"] for p in periods if p["account"] == row["account"]],
+            "statement_periods": [
+                s["period"] for s in statements if s["account"] == row["account"]
+            ],
+        }
+        for row in accounts
+    ]

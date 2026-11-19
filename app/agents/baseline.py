@@ -20,7 +20,7 @@ from app.llm.client import LLMClient, LLMError, LLMResponse
 from app.llm.prompts import ANSWER_PROMPT_VERSION, ANSWER_SCHEMA, build_answer_messages
 from app.telemetry.events import EventName
 from app.telemetry.persistence import TraceStore
-from app.telemetry.tracing import Tracer
+from app.telemetry.tracing import EventListener, Tracer
 
 
 async def run_baseline_task(
@@ -33,10 +33,11 @@ async def run_baseline_task(
     docs_dir: str,
     corpus: str = "engineering-docs",
     trace_store: TraceStore | None = None,
+    listener: EventListener | None = None,
 ) -> TaskResponse:
     """Run one task. Every step is traced; the trace is saved if a store is given."""
     task_id, trace_id = new_id("task"), new_id("trace")
-    tracer = Tracer(task_id, trace_id)
+    tracer = Tracer(task_id, trace_id, listener=listener)
     tracer.record("task_started", question_chars=len(question), corpus=corpus)
     started = time.perf_counter()
     llm_response: LLMResponse | None = None

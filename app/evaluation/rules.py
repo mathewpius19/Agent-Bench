@@ -134,10 +134,12 @@ def _is_not_an_amount(text: str, match: re.Match[str]) -> bool:
     "1. Stale item" / "2) Duplicate" at a line start, "include: 1) An item" inline,
     and the day in "October 31, 2026" or "31 October".
     """
-    if match["open"] or match["minus"] or match["fraction"] or "," in match["whole"]:
+    if match["minus"] or match["fraction"] or "," in match["whole"]:
         return False
-    if text[match.start()] == "$":
+    if "$" in text[match.start() : match.end()]:
         return False
+    if match["open"]:  # "(1) a stale check": an enumerator, not the negative amount -1
+        return bool(match["close"]) and len(match["whole"]) <= 2
     rest = text[match.end() :]
     if match["close"]:  # "1)" with no "(": an enumerator, wherever it appears
         return rest == "" or rest[0].isspace()
@@ -162,8 +164,9 @@ def extract_amounts(text: str) -> list[Decimal]:
        joining digits.)
     5. A sentence-ending period is not a decimal point: "$2,000.00." -> 2000.00.
     6. Number words ("three") are not parsed.
-    7. List markers are not amounts: "1. Stale item" at a line start, and a bare
-       integer closed by ")" with no "(" anywhere ("include: 1) An item").
+    7. List markers are not amounts: "1. Stale item" at a line start, a bare
+       integer closed by ")" with no "(" anywhere ("include: 1) An item"), and a
+       bare one- or two-digit integer in parentheses ("(1) a stale check").
     8. Calendar days are not amounts: "October 31, 2026", "Oct. 1", "31st of October".
     Hint: one regex with a negative lookbehind for identifier characters, then
     strip "$" and "," and convert with Decimal (never float).
