@@ -1,6 +1,6 @@
-.PHONY: setup check format test ingest serve acceptance seed-ledger
+.PHONY: setup check format test ingest serve acceptance seed-ledger mcp mcp-http
 PY_SOURCES = app scripts/ingest.py scripts/search.py scripts/rulepack.py scripts/seed_ledger.py tests
-MYPY_SOURCES = app/rag app/llm app/agents app/api app/core app/tools app/telemetry app/evaluation app/main.py scripts/ingest.py scripts/search.py scripts/rulepack.py
+MYPY_SOURCES = app/mcp app/rag app/llm app/agents app/api app/core app/tools app/telemetry app/evaluation app/main.py scripts/ingest.py scripts/search.py scripts/rulepack.py
 setup:
 	uv sync --locked --extra rag
 check:
@@ -21,3 +21,7 @@ acceptance:
 	AGENTBENCH_LIVE_LLM=1 uv run --locked --extra rag pytest -q tests/integration/test_baseline_live.py
 seed-ledger:
 	uv run --locked python -m scripts.seed_ledger
+mcp:
+	uv run --locked python -m app.mcp.server
+mcp-http:
+	uv run --locked python -m app.mcp.server --transport http --port 8765

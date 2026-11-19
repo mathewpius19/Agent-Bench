@@ -157,6 +157,10 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return list(self._specs)
 
+    def specs(self, allowed: set[str] | None = None) -> list[ToolSpec]:
+        """The registered tools, optionally limited to an allowlist."""
+        return [s for s in self._specs.values() if allowed is None or s.name in allowed]
+
     def describe(self, allowed: set[str] | None = None) -> list[dict[str, Any]]:
         """Tool cards for the model prompt: name, purpose and JSON input schema."""
         return [

@@ -329,6 +329,30 @@ Administrative ingestion, evaluations, and trace access require authentication.
 The security design keeps corpus ownership, tool permissions, resource limits,
 input schemas, secret redaction, and untrusted-evidence boundaries explicit.
 
+## MCP server
+
+The accounting ledger tools are also served over the Model Context Protocol
+(FastMCP), from `app/mcp/server.py`. It wraps the same `ToolRegistry` the agent
+uses, so MCP clients get the same allowlist, strict argument validation,
+timeouts, size caps and read-only, parameterized SQLite access. Input and output
+schemas come from the registry's pydantic models.
+
+| Exposed | What |
+|---|---|
+| Tools (read-only) | `reconcile_cash_account`, `flux_analysis`, `get_gl_entries`, `calculate` |
+| Resources | Close policies at `agentbench://policies/<name>` |
+
+```sh
+make seed-ledger   # once
+make mcp           # stdio
+make mcp-http      # streamable HTTP on 127.0.0.1:8765/mcp
+```
+
+Claude Code picks the server up from `.mcp.json` when started in this
+directory (approve it once). Ask, for example, "Reconcile account 1010 for
+December 2026". Refused calls come back as MCP tool errors, and every call is
+appended to `reports/mcp/calls.jsonl`.
+
 ## Repository map
 
 The source layout is organized around these responsibilities:
