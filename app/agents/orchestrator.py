@@ -39,7 +39,7 @@ from app.llm.client import LLMClient
 from app.llm.prompts import ANSWER_PROMPT_VERSION
 from app.telemetry.events import EventName
 from app.telemetry.persistence import TraceStore
-from app.telemetry.tracing import Tracer
+from app.telemetry.tracing import EventListener, Tracer
 from app.tools.registry import TOOL_SETS, ToolContext, ToolRegistry
 
 NodeBuilder = Callable[[NodeDeps], GraphNodes]
@@ -121,10 +121,11 @@ async def run_graph_task(
     fixture: str = "baseline",
     ledger_path: str | None = None,
     trace_store: TraceStore | None = None,
+    listener: EventListener | None = None,
     node_builder: NodeBuilder | None = None,
 ) -> TaskResponse:
     task_id, trace_id = new_id("task"), new_id("trace")
-    tracer = Tracer(task_id, trace_id)
+    tracer = Tracer(task_id, trace_id, listener=listener)
     tracer.record("task_started", question_chars=len(question), corpus=corpus)
     started = time.perf_counter()
     deps = NodeDeps(

@@ -353,6 +353,27 @@ directory (approve it once). Ask, for example, "Reconcile account 1010 for
 December 2026". Refused calls come back as MCP tool errors, and every call is
 appended to `reports/mcp/calls.jsonl`.
 
+## Web UI
+
+A React + TypeScript app in `web/` (Vite, Tailwind), served by FastAPI at `/`
+once built. Node 22 (`.nvmrc`).
+
+| Screen | What it shows |
+|---|---|
+| Run | Ask a question; graph steps, model and tool calls stream in live (SSE), then the answer, citations, verdict, tokens and cost |
+| Traces | Recent traces and a waterfall of every span with timings and attributes |
+| Ledger | Accounts, reconciliations, flux and GL entries from the read-only ledger tools, with "Ask the agent" |
+
+```sh
+make web     # build web/dist (FastAPI serves it at http://127.0.0.1:8000/)
+make serve
+make web-dev # hot-reload dev server on :5173, proxying the API on :8000
+```
+
+Live runs and traces need `ADMIN_API_KEY`: set it with the key button in the
+header (stored in that browser only). UI endpoints: `POST /v1/tasks/stream`
+(admin, server-sent events), `GET /v1/traces` (admin), `GET /v1/ledger/*`.
+
 ## Repository map
 
 The source layout is organized around these responsibilities:

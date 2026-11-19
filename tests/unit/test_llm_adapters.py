@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import pytest
 
+from app.llm import client as llm_client
 from app.llm.client import LLMError, OllamaClient, OpenRouterClient
 
 MESSAGES = [{"role": "user", "content": "hi"}]
@@ -91,8 +92,84 @@ OPENROUTER_OK = {
 }
 
 
-def openrouter(transport: Any) -> OpenRouterClient:
-    return OpenRouterClient("sk-test", "openai/gpt-4o-mini", 5, "http://or/api/v1", transport)
+def openrouter(transport: Any, model: str = "openai/gpt-4o-mini") -> OpenRouterClient:
+    return OpenRouterClient("sk-test", model, 5, "http://or/api/v1", transport)
+
+
+@pytest.fixture(autouse=True)
+def fresh_parameter_cache() -> Any:
+    llm_client._SUPPORTED_PARAMETERS.clear()
+    yield
+    llm_client._SUPPORTED_PARAMETERS.clear()
+
+
+def chat(seen: list[httpx.Request]) -> httpx.Request:
+    [request] = [r for r in seen if r.url.path.endswith("/chat/completions")]
+    return request
+
+
+MODELS = {
+    "data": [
+        {"id": "openai/gpt-4o-mini", "supported_parameters": ["temperature", "response_format"]},
+        {
+            "id": "anthropic/claude-haiku-5.5",
+            "supported_parameters": ["reasoning", "response_format"],
+        },
+    ]
+}
+
+
+def routed(chat_response: httpx.Response) -> tuple[list[httpx.Request], Any]:
+    """/models answers with MODELS, /chat/completions with chat_response."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json=MODELS)
+        return chat_response
+
+    return seen, httpx.MockTransport(handler)
+
+
+async def test_temperature_is_sent_only_when_the_model_supports_it() -> None:
+    seen, transport = routed(httpx.Response(200, json=OPENROUTER_OK))
+    await openrouter(transport).generate(MESSAGES, response_schema=SCHEMA)
+    assert json.loads(chat(seen).content)["temperature"] == 0
+
+    seen, transport = routed(httpx.Response(200, json=OPENROUTER_OK))
+    await openrouter(transport, "anthropic/claude-haiku-5.5").generate(
+        MESSAGES, response_schema=SCHEMA
+    )
+    assert "temperature" not in json.loads(chat(seen).content)
+
+
+async def test_model_lookup_happens_once_per_model() -> None:
+    seen, transport = routed(httpx.Response(200, json=OPENROUTER_OK))
+    client = openrouter(transport)
+    await client.generate(MESSAGES)
+    await client.generate(MESSAGES)
+    assert sum(r.url.path.endswith("/models") for r in seen) == 1
+
+
+async def test_unknown_parameters_keep_sending_temperature() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith("/models"):
+            return httpx.Response(500)
+        return httpx.Response(200, json=OPENROUTER_OK)
+
+    await openrouter(httpx.MockTransport(handler)).generate(MESSAGES)
+    assert json.loads(chat(seen).content)["temperature"] == 0
+
+
+async def test_routing_404_explains_itself() -> None:
+    message = "No endpoints found that can handle the requested parameters."
+    _, transport = routed(httpx.Response(404, json={"error": {"code": 404, "message": message}}))
+    with pytest.raises(LLMError, match="HTTP 404: No endpoints found"):
+        await openrouter(transport).generate(MESSAGES)
 
 
 async def test_openrouter_sends_strict_schema_auth_and_parameter_routing() -> None:
@@ -100,9 +177,9 @@ async def test_openrouter_sends_strict_schema_auth_and_parameter_routing() -> No
 
     response = await openrouter(transport).generate(MESSAGES, response_schema=SCHEMA)
 
-    body = json.loads(seen[0].content)
-    assert seen[0].url.path == "/api/v1/chat/completions"
-    assert seen[0].headers["authorization"] == "Bearer sk-test"
+    body = json.loads(chat(seen).content)
+    assert chat(seen).url.path == "/api/v1/chat/completions"
+    assert chat(seen).headers["authorization"] == "Bearer sk-test"
     assert body["response_format"] == {
         "type": "json_schema",
         "json_schema": {"name": "response", "strict": True, "schema": SCHEMA},
@@ -142,3 +219,54 @@ async def test_openrouter_failures_raise_llm_error(
 def test_error_messages_never_include_the_api_key() -> None:
     with pytest.raises(ValueError, match="api_key is required"):
         OpenRouterClient("", "m", 5)
+
+
+def sequence(*responses: httpx.Response) -> tuple[list[httpx.Request], Any]:
+    """/models fails (unknown parameters); chat calls get `responses` in order."""
+    seen: list[httpx.Request] = []
+    queue = list(responses)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(500)
+        seen.append(request)
+        return queue.pop(0)
+
+    return seen, httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    recorded: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        recorded.append(seconds)
+
+    monkeypatch.setattr(llm_client.asyncio, "sleep", fake_sleep)
+    return recorded
+
+
+async def test_rate_limit_is_retried_then_succeeds(sleeps: list[float]) -> None:
+    seen, transport = sequence(
+        httpx.Response(429, headers={"Retry-After": "3"}),
+        httpx.Response(503),
+        httpx.Response(200, json=OPENROUTER_OK),
+    )
+    response = await openrouter(transport).generate(MESSAGES)
+    assert response.input_tokens == 120
+    assert len(seen) == 3
+    assert sleeps == [3.0, 2.0]  # Retry-After honoured, then backoff
+
+
+async def test_retries_are_bounded(sleeps: list[float]) -> None:
+    seen, transport = sequence(*(httpx.Response(429) for _ in range(3)))
+    with pytest.raises(LLMError, match="HTTP 429"):
+        await openrouter(transport).generate(MESSAGES)
+    assert len(seen) == 3 and len(sleeps) == 2
+
+
+async def test_client_errors_are_not_retried(sleeps: list[float]) -> None:
+    seen, transport = sequence(httpx.Response(400))
+    with pytest.raises(LLMError, match="HTTP 400"):
+        await openrouter(transport).generate(MESSAGES)
+    assert len(seen) == 1 and sleeps == []

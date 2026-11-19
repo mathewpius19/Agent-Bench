@@ -12,3 +12,6 @@ data/rulepacks/
 reports/
 .DS_Store
 data/ledger/
+web/node_modules/
+web/dist/
+*.tsbuildinfo

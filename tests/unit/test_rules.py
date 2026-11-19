@@ -84,7 +84,8 @@ def one(check: dict[str, Any], s: EvalSubject | None = None) -> CheckResult:
         ("as of October 31, 2026 the balance was $10.00", ["2026", "10.00"]),
         ("on Oct. 1 and the 31st of December", []),
         ("31 October, then 45 days later", ["45"]),
-        ("(2,750.00) and (3)", ["-2750.00", "-3"]),
+        ("(2,750.00) and (310) and ($5)", ["-2750.00", "-310", "-5"]),
+        ("exceptions: (1) a stale check, (2) a duplicate", []),
         ("May 2026 total 5", ["2026", "5"]),
     ],
 )

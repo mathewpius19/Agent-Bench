@@ -4,12 +4,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.dependencies import get_settings
 from app.api.security import require_admin
 from app.core.config import Settings
-from app.telemetry.persistence import TraceStore
+from app.telemetry.events import TraceEvent
+from app.telemetry.persistence import TRACE_ID_PATTERN, TraceStore
 
 router = APIRouter()
 
@@ -21,6 +22,53 @@ def _store(directory: str) -> TraceStore:
 
 def get_trace_store(settings: Settings = Depends(get_settings)) -> TraceStore:
     return _store(settings.traces_dir)
+
+
+def summarize(events: list[TraceEvent]) -> dict[str, Any]:
+    """One row for the trace list: outcome, timing, calls, tokens and cost."""
+    first, last = events[0], events[-1]
+    finished = [e for e in events if e.event == "model_call_finished"]
+
+    def total(key: str) -> float | None:
+        values = [e.attributes.get(key) for e in finished]
+        return sum(v for v in values if v is not None) if finished else None
+
+    return {
+        "trace_id": first.trace_id,
+        "task_id": first.task_id,
+        "started_at": first.timestamp,
+        "corpus": first.attributes.get("corpus"),
+        "agent": "graph" if any(e.event == "graph_node_started" for e in events) else "baseline",
+        "outcome": last.attributes.get("outcome"),
+        "duration_ms": last.duration_ms,
+        "model_calls": len(finished),
+        "tool_calls": sum(e.event == "tool_call_finished" for e in events),
+        "input_tokens": total("input_tokens"),
+        "output_tokens": total("output_tokens"),
+        "cost_usd": total("cost_usd"),
+        "events": len(events),
+    }
+
+
+@router.get("/v1/traces", dependencies=[Depends(require_admin)])
+async def list_traces(
+    limit: int = Query(default=50, ge=1, le=200),
+    store: TraceStore = Depends(get_trace_store),
+) -> list[dict[str, Any]]:
+    """Most recent traces first."""
+    if not store.directory.is_dir():
+        return []
+    files = [f for f in store.directory.glob("trace_*.jsonl") if TRACE_ID_PATTERN.fullmatch(f.stem)]
+    files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    rows = []
+    for file in files[:limit]:
+        try:
+            events = store.load(file.stem)
+        except (ValueError, OSError):  # a corrupt or vanished file must not break the list
+            continue
+        if events:
+            rows.append(summarize(events))
+    return rows
 
 
 @router.get("/v1/traces/{trace_id}", dependencies=[Depends(require_admin)])

@@ -16,6 +16,17 @@ class TaskRequest(BaseModel):
     max_steps: int = Field(default=8, ge=1, le=20)
     allow_tools: bool = True
     model_profile: Literal["default"] = "default"
+    agent: Literal["baseline", "graph"] | None = None  # None: the server's TASK_AGENT
+    fixture: str = "baseline"  # mock world state for the engineering tools
+
+    @field_validator("fixture")
+    @classmethod
+    def known_fixture(cls, value: str) -> str:
+        from app.tools.mock_metrics import FIXTURES
+
+        if value not in FIXTURES:
+            raise ValueError(f"unknown fixture; expected one of {sorted(FIXTURES)}")
+        return value
 
     @field_validator("question")
     @classmethod

@@ -4,6 +4,7 @@ Learner-owned. The signatures are an AI-written contract; the bodies are yours.
 One Tracer per task. It is not shared across concurrent tasks.
 """
 
+import logging
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -14,6 +15,8 @@ from app.core.ids import new_id
 from app.telemetry.events import EventName, TraceEvent, sanitize_attributes
 
 SpanStatus = Literal["ok", "error"]
+EventListener = Callable[[TraceEvent], None]
+log = logging.getLogger(__name__)
 
 
 class Tracer:
@@ -23,14 +26,20 @@ class Tracer:
         trace_id: str,
         clock: Callable[[], float] = time.perf_counter,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        listener: EventListener | None = None,
     ) -> None:
-        """`clock` measures durations in seconds; `now` stamps events. Tests inject both."""
+        """`clock` measures durations in seconds; `now` stamps events. Tests inject both.
+
+        `listener` (AI-written) receives each event as it is recorded, e.g. to stream
+        a live task to the UI. A failing listener is logged and never fails the task.
+        """
         self.task_id = task_id
         self.trace_id = trace_id
         self.events: list[TraceEvent] = []
         self._clock = clock
         self._now = now
         self._open_spans: list[str] = []  # stack of span IDs; last is the current span
+        self._listener = listener
 
     def record(
         self,
@@ -62,6 +71,11 @@ class Tracer:
             attributes=sanitize_attributes(attributes),
         )
         self.events.append(trace_event)
+        if self._listener is not None:
+            try:
+                self._listener(trace_event)
+            except Exception:  # noqa: BLE001 - observers must not break the task
+                log.exception("trace listener failed")
         return trace_event
 
     @contextmanager
