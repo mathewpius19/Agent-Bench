@@ -46,6 +46,7 @@ export interface TaskResponse {
   steps: number | null;
   repairs: number | null;
   review?: Review | null;
+  question?: string | null;
 }
 
 export interface Claim {

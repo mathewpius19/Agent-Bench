@@ -270,3 +270,27 @@ async def test_client_errors_are_not_retried(sleeps: list[float]) -> None:
     with pytest.raises(LLMError, match="HTTP 400"):
         await openrouter(transport).generate(MESSAGES)
     assert len(seen) == 1 and sleeps == []
+
+
+def test_openrouter_reply_keeps_provider_and_generation_id() -> None:
+    from app.llm.client import parse_openrouter_response
+    from app.llm.usage import call_attributes
+
+    reply = parse_openrouter_response(
+        {
+            "id": "gen-123",
+            "provider": "OpenAI",
+            "model": "openai/gpt-4o-mini",
+            "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 2, "cost": 0.00001},
+        },
+        duration_ms=5.0,
+    )
+    assert (reply.provider, reply.generation_id) == ("OpenAI", "gen-123")
+    assert call_attributes(reply) == {
+        "input_tokens": 10,
+        "output_tokens": 2,
+        "cost_usd": 0.00001,
+        "provider": "OpenAI",
+        "generation_id": "gen-123",
+    }

@@ -7,6 +7,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.dependencies import get_settings
+from app.api.results import ResultStore, get_result_store
+from app.api.schemas import TaskResponse
 from app.api.security import require_admin
 from app.core.config import Settings
 from app.telemetry.events import TraceEvent
@@ -90,3 +92,16 @@ async def get_trace(trace_id: str, store: TraceStore = Depends(get_trace_store))
         "task_id": events[0].task_id,
         "events": [event.model_dump() for event in events],
     }
+
+
+@router.get("/v1/traces/{trace_id}/result", dependencies=[Depends(require_admin)])
+async def get_trace_result(
+    trace_id: str, results: ResultStore = Depends(get_result_store)
+) -> TaskResponse:
+    """The task's answer and judge review (content), kept apart from the trace itself."""
+    try:
+        return results.load(trace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="invalid trace_id") from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="no saved result for this trace") from exc

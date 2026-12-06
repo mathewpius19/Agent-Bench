@@ -14,7 +14,8 @@ exactly what the evals measure.
 Each judge review is a `judge_started` / `judge_finished` span appended to that
 attempt's trace, with the judge's model calls inside it, so the trace shows the
 judge's time, tokens and cost next to the agent's. The span carries numbers and
-rule names only; claims and remarks go in the API response and eval results.
+rule names only; claims and remarks go in the API response, the saved task
+result (app/api/results.py) and eval results.
 """
 
 import asyncio
@@ -103,11 +104,13 @@ async def answer_with_review(
     traces: TraceStore | None = None,
     listener: EventListener | None = None,
     gate: asyncio.Semaphore | None = None,
+    on_judged: Callable[[Attempt], None] | None = None,
 ) -> list[Attempt]:
     """Run the agent, judge it, retry once if rejected. Returns every attempt.
 
     `make_subject` always sees the original question, never the remarks.
     `gate` bounds concurrency (eval runs); each agent run and judge review takes it.
+    `on_judged` gets each attempt as soon as its review is in (live UI streaming).
     """
 
     async def gated(work: Awaitable[T]) -> T:
@@ -136,7 +139,10 @@ async def answer_with_review(
         if traces is not None and run.events:
             # The judge's span joins the attempt's trace (the file is replaced whole).
             await asyncio.to_thread(traces.save, events)
-        return Attempt(number, asked, AgentRun(task, events), subject, judgment)
+        judged = Attempt(number, asked, AgentRun(task, events), subject, judgment)
+        if on_judged is not None:
+            on_judged(judged)
+        return judged
 
     attempts = [await attempt(1, question)]
     first = attempts[0]

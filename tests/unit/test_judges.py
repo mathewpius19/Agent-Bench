@@ -254,7 +254,9 @@ class RecordingAgent:
 CONFIG = RunConfig(corpus="team-a", corpus_generation="g", chunk_texts=CHUNK_TEXTS, pack_ref="p@1")
 
 
-async def run_one(tmp_path: Path, judge: Judge, retry: bool = True) -> tuple[Any, Any, Any]:
+async def run_one(
+    tmp_path: Path, judge: Judge, retry: bool = True, repeats: int = 1
+) -> tuple[Any, Any, Any]:
     dataset = load_dataset(
         write_cases(
             tmp_path,
@@ -267,7 +269,7 @@ async def run_one(tmp_path: Path, judge: Judge, retry: bool = True) -> tuple[Any
         )
     )
     agent = RecordingAgent()
-    config = RunConfig(**{**CONFIG.__dict__, "judge_retry": retry})
+    config = RunConfig(**{**CONFIG.__dict__, "judge_retry": retry, "repeats": repeats})
     output = await run_suite(
         plan_cases(dataset, PACK), dataset, agent, config, tmp_path / "out", judge=judge
     )
@@ -331,3 +333,28 @@ async def test_without_a_judge_nothing_changes(tmp_path: Path) -> None:
     assert manifest["judge"] is None and "judge" not in records[0]
     assert compute(records).judged_runs == 0
     assert "## LLM judge" not in render_run(manifest, records)
+
+
+async def test_judge_consistency_flags_a_verdict_that_flips_between_repeats(
+    tmp_path: Path,
+) -> None:
+    llm = FakeJudgeLLM(claims("supported"), [review("not_met"), review("met")])
+    _, manifest, records = await run_one(
+        tmp_path, Judge(llm, {"team-a": GUIDE}), retry=False, repeats=2
+    )
+    assert sorted(r["attempts"][0]["unmet"] for r in records) == [[], ["expectation 0"]]
+    assert compute(records).judge_consistency == 0.0
+    report = render_run(manifest, records)
+    assert "### Judge consistency across repeats" in report
+    assert "| `c1` |" in report and "expectation 0" in report
+
+
+async def test_judge_consistency_is_full_when_verdicts_agree(tmp_path: Path) -> None:
+    llm = FakeJudgeLLM(claims("supported"), review("met"))
+    _, manifest, records = await run_one(tmp_path, Judge(llm, {"team-a": GUIDE}), repeats=3)
+    assert compute(records).judge_consistency == 1.0
+    assert "Every case got the same verdict in every repeat." in render_run(manifest, records)
+    # One repeat measures nothing.
+    (tmp_path / "one").mkdir()
+    _, _, single = await run_one(tmp_path / "one", Judge(llm, {"team-a": GUIDE}))
+    assert compute(single).judge_consistency is None

@@ -18,6 +18,7 @@ from app.agents.graph import NodeFn
 from app.agents.state import AgentState
 from app.llm.client import LLMError
 from app.llm.prompts import TOOL_DECISION_SCHEMA, TOOL_PROMPT_VERSION, build_tool_messages
+from app.llm.usage import call_attributes
 
 DECISION_KEYS = {"action", "tool", "arguments_json", "reason"}
 
@@ -135,9 +136,7 @@ def make_tools_node(deps: NodeDeps) -> NodeFn:
                 prompt_version=TOOL_PROMPT_VERSION,
             ) as model_call:
                 response = await deps.llm.generate(messages, response_schema=TOOL_DECISION_SCHEMA)
-                model_call["input_tokens"] = response.input_tokens
-                model_call["output_tokens"] = response.output_tokens
-                model_call["cost_usd"] = response.cost_usd
+                model_call.update(call_attributes(response))
         except LLMError as exc:
             return {"outcome": "failed", "error": str(exc)}
         deps.usage.add(response)

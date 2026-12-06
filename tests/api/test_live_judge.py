@@ -38,11 +38,15 @@ def use_judge(*reviews: str) -> FakeJudgeLLM:
     return llm
 
 
+def messages(client: TestClient, **body: Any) -> list[tuple[str, Any]]:
+    out = sse(stream(client, judge=True, **body).text)
+    assert out[-1][0] == "result", out[-1]
+    return out
+
+
 def run(client: TestClient, **body: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    messages = sse(stream(client, judge=True, **body).text)
-    kind, result = messages[-1]
-    assert kind == "result", result
-    return [data for kind, data in messages if kind == "trace"], result
+    out = messages(client, **body)
+    return [data for kind, data in out if kind == "trace"], out[-1][1]
 
 
 def test_accepted_answer_is_returned_with_its_review(
@@ -117,6 +121,41 @@ def test_rejected_answer_is_retried_with_remarks(
     assert agent_answers.calls and len(agent_answers.calls) == 2
 
 
+def test_each_review_streams_as_soon_as_the_judge_decides(
+    client: TestClient, agent_answers: FakeLLM
+) -> None:
+    use_judge(REJECT, ACCEPT)
+    out = messages(client)
+    kinds = [k if k != "trace" else d["event"] for k, d in out]
+    reviews = [d for k, d in out if k == "review"]
+    assert [r["passed"] for r in reviews] == [False, True]
+    assert reviews[0]["feedback"] == "Name the service the limit applies to."
+    unmet = [e for e in reviews[0]["judgment"]["expectations"] if e["result"] == "not_met"]
+    assert unmet, "the rejected review carries the unmet expectation"
+    # Attempt 1's reasons arrive after its judge span and before attempt 2 starts.
+    first_review = kinds.index("review")
+    assert kinds.index("judge_finished") < first_review
+    assert kinds.index("task_started", first_review) > first_review
+
+
+def test_result_is_saved_under_every_attempt_trace(
+    client: TestClient, agent_answers: FakeLLM
+) -> None:
+    use_judge(REJECT, ACCEPT)
+    _, result = run(client)
+    for attempt in result["review"]["attempts"]:
+        saved = client.get(f"/v1/traces/{attempt['trace_id']}/result", headers=KEY)
+        assert saved.status_code == 200
+        body = saved.json()
+        assert body["answer"] == result["answer"]
+        assert [a["passed"] for a in body["review"]["attempts"]] == [False, True]
+    # The trace itself still holds no content.
+    events = client.get(f"/v1/traces/{result['trace_id']}", headers=KEY).json()["events"]
+    assert "Name the service" not in str(events)
+    assert client.get("/v1/traces/trace_" + "0" * 32 + "/result", headers=KEY).status_code == 404
+    assert client.get("/v1/traces/../result", headers=KEY).status_code in (404, 422)
+
+
 def test_answer_rejected_twice_is_held_for_review(
     client: TestClient, agent_answers: FakeLLM
 ) -> None:
@@ -143,19 +182,20 @@ def test_without_judge_nothing_changes(client: TestClient, agent_answers: FakeLL
     assert not any(d["event"].startswith("judge_") for k, d in messages if k == "trace")
 
 
-def test_missing_team_guide_is_rejected_before_streaming(
-    client: TestClient, agent_answers: FakeLLM, tmp_path: Path
-) -> None:
-    from app.api.dependencies import get_settings
+def test_team_without_a_guide_gets_the_general_expectations(tmp_path: Path) -> None:
+    from app.api.dependencies import build_judge, get_judge_factory
+    from app.core.config import Settings
+    from app.evaluation.judges import DEFAULT_GUIDE_TEXT, GuideError
 
-    settings = app.dependency_overrides[get_settings]()
-    app.dependency_overrides[get_settings] = lambda: settings.model_copy(
-        update={
-            "judge_guides_dir": str(tmp_path / "no-guides"),
-            "llm_provider": "openrouter",
-            "openrouter_api_key": SecretStr("x"),
-        }
+    settings = Settings(
+        judge_guides_dir=str(tmp_path / "no-guides"),
+        llm_provider="openrouter",
+        openrouter_api_key=SecretStr("x"),
+        _env_file=None,
     )
-    response = stream(client, judge=True)
-    assert response.status_code == 422
-    assert "no judge guide" in response.json()["detail"]
+    judge = get_judge_factory(settings)("new-team")
+    assert judge.guides["new-team"].text == DEFAULT_GUIDE_TEXT
+    assert judge.guides["new-team"].path.startswith("(no team guide")
+    # Evals stay strict: a guide there is a deliberate, approved standard.
+    with pytest.raises(GuideError):
+        build_judge(settings, {"new-team"})

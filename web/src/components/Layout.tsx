@@ -1,4 +1,4 @@
-import { Activity, BookOpenCheck, PlayCircle } from "lucide-react";
+import { Activity, BookOpen, BookOpenCheck, PlayCircle } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 import { getJSON } from "../api";
@@ -8,6 +8,7 @@ const NAV = [
   { to: "/", label: "Run", icon: PlayCircle, end: true },
   { to: "/traces", label: "Traces", icon: Activity, end: false },
   { to: "/ledger", label: "Ledger", icon: BookOpenCheck, end: false },
+  { to: "/guide", label: "How to ask", icon: BookOpen, end: false },
 ];
 
 export function Layout({ children }: { children: ReactNode }) {

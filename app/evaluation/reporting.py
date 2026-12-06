@@ -6,6 +6,7 @@ from app.evaluation.metrics import (
     Metrics,
     compute,
     failed_runs,
+    first_verdicts,
     judge_passed,
     rules_passed,
     run_passed,
@@ -22,6 +23,7 @@ HEADLINE = [
     ("groundedness", "Groundedness (judge: claims supported)", "higher"),
     ("guide_pass_rate", "Meets the team guide (judge)", "higher"),
     ("held_back", "Held back by the judge (needs review)", "lower"),
+    ("judge_consistency", "Judge gives the same verdict every repeat", "higher"),
 ]
 
 
@@ -177,7 +179,41 @@ def _judge_section(
         for r in records
         if (r.get("judge") or {}).get("errors")
     ]
-    return lines + (rows or ["None."])
+    return lines + (rows or ["None."]) + _consistency(records, m)
+
+
+def _consistency(records: list[dict[str, Any]], m: Metrics) -> list[str]:
+    """Cases where the judge's verdict on the first answer changed between repeats."""
+    verdicts = first_verdicts(records)
+    if not verdicts:
+        return []
+    lines = [
+        "",
+        "### Judge consistency across repeats",
+        "",
+        f"Same verdict on the first answer in every repeat: {_pct(m.judge_consistency)} "
+        f"of {len(verdicts)} cases. The judge model is sampled, so a borderline "
+        "expectation can flip. The unmet expectations below show which guide line to "
+        "clarify with a lesson.",
+        "",
+    ]
+    flaky = {case: v for case, v in verdicts.items() if len(set(v)) > 1}
+    if not flaky:
+        return [*lines, "Every case got the same verdict in every repeat."]
+    lines += ["| Case | Verdict by repeat | Unmet when rejected |", "|---|---|---|"]
+    for case, v in flaky.items():
+        unmet = sorted(
+            {
+                e
+                for r in records
+                if r["case_id"] == case and r.get("attempts")
+                for e in r["attempts"][0].get("unmet") or []
+            }
+        )
+        marks = " ".join("pass" if ok else "FAIL" for ok in v)
+        cell = "<br>".join(e.replace("|", "/") for e in unmet) or "(see remarks)"
+        lines.append(f"| `{case}` | {marks} | {cell} |")
+    return lines
 
 
 def render_comparison(

@@ -1,4 +1,4 @@
-import type { TaskResponse, TraceEvent } from "./types";
+import type { ReviewAttempt, TaskResponse, TraceEvent } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -46,6 +46,7 @@ export interface TaskRequest {
 
 export interface StreamHandlers {
   onEvent: (event: TraceEvent) => void;
+  onReview: (attempt: ReviewAttempt) => void;
   onResult: (task: TaskResponse) => void;
   onError: (message: string) => void;
 }
@@ -78,6 +79,7 @@ export async function streamTask(body: TaskRequest, handlers: StreamHandlers, si
       if (!data) continue;
       const parsed = JSON.parse(data);
       if (kind === "trace") handlers.onEvent(parsed);
+      else if (kind === "review") handlers.onReview(parsed);
       else if (kind === "result") handlers.onResult(parsed);
       else if (kind === "error") handlers.onError(parsed.detail ?? "stream error");
     }

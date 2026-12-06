@@ -5,8 +5,20 @@ calls would understate real usage and cost.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from app.llm.client import LLMResponse
+
+
+def call_attributes(response: LLMResponse) -> dict[str, Any]:
+    """What a model_call span records about a reply: usage, cost and where it ran."""
+    return {
+        "input_tokens": response.input_tokens,
+        "output_tokens": response.output_tokens,
+        "cost_usd": response.cost_usd,
+        "provider": response.provider,
+        "generation_id": response.generation_id,
+    }
 
 
 def _add(total: float | None, value: float | None) -> float | None:

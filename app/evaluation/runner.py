@@ -156,6 +156,13 @@ async def run_suite(
                     "answer": a.run.task.answer,
                     "judge_passed": a.judgment.passed if a.judgment else None,
                     "remarks": a.judgment.feedback() if a.judgment else "",
+                    # Which team-guide expectations the judge marked unmet: compared
+                    # across repeats to see where the judge is inconsistent.
+                    "unmet": [
+                        e["expectation"]
+                        for e in (a.judgment.expectations or [] if a.judgment else [])
+                        if e["result"] == "not_met"
+                    ],
                     "judge_cost_usd": a.judgment.cost_usd if a.judgment else None,
                 }
                 for a in attempts

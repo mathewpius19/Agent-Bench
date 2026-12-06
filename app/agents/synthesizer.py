@@ -19,6 +19,7 @@ from app.llm.prompts import (
     add_repair_feedback,
     build_answer_messages,
 )
+from app.llm.usage import call_attributes
 
 REQUIRED_KEYS = {"answer", "cited_chunk_ids", "insufficient_evidence"}
 
@@ -172,9 +173,7 @@ def make_synthesize_node(deps: NodeDeps) -> NodeFn:
                 prompt_version=ANSWER_PROMPT_VERSION,
             ) as call:
                 response = await deps.llm.generate(messages, response_schema=ANSWER_SCHEMA)
-                call["input_tokens"] = response.input_tokens
-                call["output_tokens"] = response.output_tokens
-                call["cost_usd"] = response.cost_usd
+                call.update(call_attributes(response))
         except LLMError as exc:
             return {"outcome": "failed", "error": str(exc)}
         deps.usage.add(response)

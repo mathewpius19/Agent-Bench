@@ -20,7 +20,8 @@ import { Link, useSearchParams } from "react-router";
 import { getJSON, isUnauthorized, streamTask } from "../api";
 import { Badge, Card, Empty, ErrorNote, JsonBlock, NotAuthorized, Spinner, Stat, StatusBadge, cx } from "../components/ui";
 import { buildSpans, count, describe, ms, usd, type Span, type SpanKind } from "../lib";
-import type { Agent, Claim, Corpus, Review, ReviewAttempt, TaskResponse, TraceEvent } from "../types";
+import { JudgeReasons, ReviewCard } from "../components/review";
+import type { Agent, Corpus, ReviewAttempt, TaskResponse, TraceEvent } from "../types";
 
 interface Example {
   question: string;
@@ -135,7 +136,7 @@ function Pipeline({ spans, agent, done, judged }: { spans: Span[]; agent: Agent;
 
 // --- activity feed ----------------------------------------------------------------
 
-function ActivityRow({ span }: { span: Span }) {
+function ActivityRow({ span, review }: { span: Span; review?: ReviewAttempt }) {
   const [open, setOpen] = useState(false);
   const { title, detail } = describe(span);
   const failed = span.status === "error" || ((span.kind === "verification" || span.kind === "judge") && span.attributes.passed === false);
@@ -164,6 +165,11 @@ function ActivityRow({ span }: { span: Span }) {
         </span>
         <span className="shrink-0 font-mono text-xs tabular-nums text-slate-400">{span.point ? "" : span.running ? "…" : ms(span.durationMs)}</span>
       </button>
+      {review && !span.running && (
+        <div className="mb-1.5 mt-0.5 pr-2" style={{ marginLeft: 34 + span.depth * 18 }}>
+          <JudgeReasons attempt={review} />
+        </div>
+      )}
       {open && (
         <div className="mb-2 mt-1" style={{ marginLeft: 34 + span.depth * 18 }}>
           <JsonBlock value={attributes} label="attributes" open />
@@ -174,7 +180,7 @@ function ActivityRow({ span }: { span: Span }) {
 }
 
 /** The feed, with a header before each retry: every agent attempt has its own trace. */
-function ActivityFeed({ spans }: { spans: Span[] }) {
+function ActivityFeed({ spans, reviews }: { spans: Span[]; reviews: ReviewAttempt[] }) {
   const traces: string[] = [];
   for (const span of spans) {
     const id = span.events[0]?.trace_id;
@@ -195,7 +201,9 @@ function ActivityFeed({ spans }: { spans: Span[] }) {
       );
     }
     current = id;
-    rows.push(<ActivityRow key={span.id} span={span} />);
+    // The judge's reasons sit under its verdict, as soon as the server sends them.
+    const review = span.kind === "judge" ? reviews.find((r) => r.trace_id === id) : undefined;
+    rows.push(<ActivityRow key={span.id} span={span} review={review} />);
   }
   return <>{rows}</>;
 }
@@ -253,7 +261,16 @@ function AnswerCard({ result, running }: { result: TaskResponse | null; running:
               </ul>
             )}
           </div>
-        ) : (
+        ) : null}
+        {withheld && result.answer && (
+          <div className="border-l-2 border-amber-300 pl-3 dark:border-amber-500/50">
+            <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+              What the model answered (not returned to the user as correct)
+            </div>
+            <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">{result.answer}</p>
+          </div>
+        )}
+        {withheld ? null : (
           <>
             {result.insufficient_evidence && <Badge tone="amber">abstained: insufficient evidence</Badge>}
             <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{result.answer}</p>
@@ -282,7 +299,7 @@ function AnswerCard({ result, running }: { result: TaskResponse | null; running:
           <Stat label="Latency" value={ms(result.usage.latency_ms)} />
           <Stat label="Tokens in" value={count(result.usage.input_tokens)} />
           <Stat label="Tokens out" value={count(result.usage.output_tokens)} />
-          <Stat label={result.review ? "Agent cost" : "Cost"} value={usd(result.usage.estimated_cost_usd)} />
+          <Stat label={result.review && result.review.attempts.length > 1 ? "Agent cost (final try)" : "Cost"} value={usd(result.usage.estimated_cost_usd)} />
           <Stat label="Steps" value={result.steps ?? "—"} />
           <Stat label="Repairs" value={result.repairs ?? "—"} tone={result.repairs ? "amber" : undefined} />
         </div>
@@ -293,134 +310,6 @@ function AnswerCard({ result, running }: { result: TaskResponse | null; running:
             <Stat label="Attempts" value={result.review.attempts.length} tone={result.review.attempts.length > 1 ? "amber" : undefined} />
           </div>
         )}
-      </div>
-    </Card>
-  );
-}
-
-const CHECK_LABEL: Record<string, string> = {
-  judge_grounded: "claims backed by evidence",
-  judge_relevant: "answers the question",
-  judge_guide: "meets the team guide",
-  judge_reference: "matches the reference",
-};
-
-const VERDICT_TONE = { supported: "green", unsupported: "amber", contradicted: "red" } as const;
-
-function ClaimRow({ claim }: { claim: Claim }) {
-  return (
-    <li className="flex gap-2.5">
-      <span className="mt-0.5 shrink-0"><Badge tone={VERDICT_TONE[claim.verdict]}>{claim.verdict}</Badge></span>
-      <span className="min-w-0 text-sm">
-        {claim.claim}
-        {claim.evidence && <span className="mt-0.5 block truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={claim.evidence}>{claim.evidence}</span>}
-      </span>
-    </li>
-  );
-}
-
-function AttemptReview({ attempt, last, open: initiallyOpen }: { attempt: ReviewAttempt; last: boolean; open: boolean }) {
-  const [open, setOpen] = useState(initiallyOpen);
-  const j = attempt.judgment;
-  const verdict = attempt.passed === true ? "accepted" : attempt.passed === false ? "rejected" : j?.skipped ? "skipped" : "not judged";
-  return (
-    <li className="rounded-lg border border-slate-200 dark:border-slate-800">
-      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2.5 text-left">
-        {attempt.attempt > 1 ? <RotateCcw className="size-4 text-fuchsia-500" /> : <Scale className="size-4 text-fuchsia-500" />}
-        <span className="text-sm font-medium">
-          Attempt {attempt.attempt}
-          {attempt.attempt > 1 && <span className="font-normal text-slate-500"> · retry with remarks</span>}
-        </span>
-        <StatusBadge status={verdict} />
-        {j?.groundedness != null && <span className="font-mono text-xs text-slate-500">{Math.round(j.groundedness * 100)}% grounded</span>}
-        <span className="ml-auto flex items-center gap-3">
-          <Link to={`/traces/${attempt.trace_id}`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400">
-            trace <ExternalLink className="size-3" />
-          </Link>
-          <span className="text-xs text-slate-400">{open ? "hide" : "show"}</span>
-        </span>
-      </button>
-      {open && (
-        <div className="space-y-4 border-t border-slate-100 px-3 py-3 dark:border-slate-800">
-          <div>
-            <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">{last ? "Answer" : "Answer the judge rejected"}</div>
-            <p className={cx("whitespace-pre-wrap text-sm leading-relaxed", attempt.passed === false && "text-slate-500 dark:text-slate-400")}>{attempt.answer ?? "(no answer)"}</p>
-          </div>
-          {attempt.checks.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {attempt.checks.map((c) => (
-                <span key={c.rule} title={c.reason}>
-                  <Badge tone={c.passed ? "green" : "red"}>
-                    {c.passed ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
-                    {CHECK_LABEL[c.rule] ?? c.rule}
-                  </Badge>
-                </span>
-              ))}
-            </div>
-          )}
-          {j?.claims && j.claims.length > 0 && (
-            <div>
-              <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                Claims vs evidence ({j.claims.filter((c) => c.verdict === "supported").length}/{j.claims.length} backed)
-              </div>
-              <ul className="space-y-2">{j.claims.map((c, i) => <ClaimRow key={i} claim={c} />)}</ul>
-            </div>
-          )}
-          {j?.expectations && j.expectations.length > 0 && (
-            <div>
-              <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">Team guide expectations that apply</div>
-              <ul className="space-y-1.5">
-                {j.expectations.map((e, i) => (
-                  <li key={i} className="flex gap-2 text-sm">
-                    {e.result === "met" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-500" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-rose-500" />}
-                    <span>
-                      {e.expectation}
-                      {e.note && <span className="block text-xs text-slate-500 dark:text-slate-400">{e.note}</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {attempt.feedback && (
-            <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50 p-3 text-sm text-fuchsia-900 dark:border-fuchsia-500/30 dark:bg-fuchsia-500/10 dark:text-fuchsia-200">
-              <div className="mb-1 flex items-center gap-1.5 font-medium"><RotateCcw className="size-3.5" /> Sent to the agent for the retry</div>
-              <div className="whitespace-pre-wrap">{attempt.feedback}</div>
-            </div>
-          )}
-          {j?.errors && j.errors.length > 0 && <ErrorNote>Judge error: {j.errors.join("; ")}</ErrorNote>}
-          {j && (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-slate-500">
-              <span>{count(j.input_tokens)} → {count(j.output_tokens)} tok</span>
-              <span>judge {usd(j.cost_usd)}</span>
-              <span>agent {usd(attempt.agent_cost_usd)}</span>
-            </div>
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function ReviewCard({ review }: { review: Review }) {
-  const verdict = review.held_for_review ? "held for review" : review.passed ? "accepted" : review.passed === false ? "rejected" : "not judged";
-  const [team, version] = review.guide.split("@");
-  return (
-    <Card
-      title={<span className="inline-flex items-center gap-2"><Scale className="size-4 text-fuchsia-500" /> Judge review</span>}
-      actions={<Badge tone={review.held_for_review ? "amber" : review.passed ? "green" : "red"}>{verdict}</Badge>}
-    >
-      <div className="space-y-3 animate-rise">
-        <p className="text-sm text-slate-600 dark:text-slate-300">
-          Graded by <span className="font-mono text-xs">{review.judge_model}</span> against the <span className="font-medium">{team}</span> team guide
-          <span className="font-mono text-xs text-slate-500"> ({review.guide_path} · version {version})</span>. It checks every claim against the passages and
-          tool results the agent actually had, and the answer against the guide's expectations.
-        </p>
-        <ul className="space-y-2">
-          {review.attempts.map((a, i) => (
-            <AttemptReview key={a.trace_id} attempt={a} last={i === review.attempts.length - 1} open={i === review.attempts.length - 1 || review.attempts.length === 1} />
-          ))}
-        </ul>
       </div>
     </Card>
   );
@@ -474,6 +363,7 @@ export function Runner() {
   const [question, setQuestion] = useState(params.get("q") ?? "");
   const [events, setEvents] = useState<TraceEvent[]>([]);
   const [result, setResult] = useState<TaskResponse | null>(null);
+  const [reviews, setReviews] = useState<ReviewAttempt[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [unauthorized, setUnauthorized] = useState(false);
@@ -497,6 +387,7 @@ export function Runner() {
     abort.current = new AbortController();
     setEvents([]);
     setResult(null);
+    setReviews([]);
     setError(null);
     setRunning(true);
     setUnauthorized(false);
@@ -507,6 +398,7 @@ export function Runner() {
         { question: question.trim(), corpus, agent, fixture, allow_tools: allowTools, judge },
         {
           onEvent: (event) => setEvents((prev) => [...prev, event]),
+          onReview: (attempt) => setReviews((prev) => [...prev, attempt]),
           onResult: setResult,
           onError: (message) => setError(`The task failed: ${message}`),
         },
@@ -564,6 +456,9 @@ export function Runner() {
                     </button>
                   ))}
                 </div>
+                <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                  {agent === "graph" ? "Supervisor, tools, verify and repair" : "Plain RAG: retrieve, then one answer"}
+                </span>
               </div>
             </div>
             {corpus === "engineering-docs" && (
@@ -579,7 +474,10 @@ export function Runner() {
               </label>
             )}
             <label className="block">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Question</span>
+              <span className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                Question
+                <Link to="/guide" className="font-normal text-indigo-600 hover:underline dark:text-indigo-400">How to ask for an accurate answer</Link>
+              </span>
               <textarea
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
@@ -588,13 +486,20 @@ export function Runner() {
                 }}
                 rows={4}
                 maxLength={2000}
-                placeholder="Ask about the close, or a service incident…"
+                placeholder="One question, with specifics: the account and period, or the service name."
                 className="mt-1 w-full resize-y rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700"
               />
             </label>
-            <label className={cx("flex items-center gap-2 text-sm", agent === "baseline" && "opacity-50")}>
-              <input type="checkbox" checked={allowTools} disabled={agent === "baseline"} onChange={(e) => setAllowTools(e.target.checked)} className="accent-indigo-600" />
-              Allow tool calls
+            <label className={cx("flex items-start gap-2 text-sm", agent === "baseline" && "opacity-50")}>
+              <input type="checkbox" checked={allowTools} disabled={agent === "baseline"} onChange={(e) => setAllowTools(e.target.checked)} className="mt-0.5 accent-indigo-600" />
+              <span>
+                Allow tool calls
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
+                  {agent === "baseline"
+                    ? "Plain RAG has no tools: it answers from documents only."
+                    : "The supervisor decides when to query the ledger or service tools."}
+                </span>
+              </span>
             </label>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" checked={judge} onChange={(e) => setJudge(e.target.checked)} className="mt-0.5 accent-fuchsia-600" />
@@ -653,17 +558,17 @@ export function Runner() {
             )}
             {error && <ErrorNote>{error}</ErrorNote>}
             <AnswerCard result={result} running={running} />
+            {result?.review && <ReviewCard review={result.review} />}
             {(spans.length > 0 || running) && (
               <Card title="Live activity" actions={<span className="font-mono text-xs text-slate-400">{events.length} events</span>}>
                 <ul className="-mx-2 space-y-0.5">
-                  <ActivityFeed spans={spans} />
+                  <ActivityFeed spans={spans} reviews={result?.review?.attempts ?? reviews} />
                   {running && spans.length === 0 && (
                     <li className="flex items-center gap-2 px-2 py-1.5 text-sm text-slate-500"><Spinner /> starting…</li>
                   )}
                 </ul>
               </Card>
             )}
-            {result?.review && <ReviewCard review={result.review} />}
             {result && <ToolCalls result={result} />}
           </>
         )}

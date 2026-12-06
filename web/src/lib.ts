@@ -153,7 +153,7 @@ export function describe(span: Span): { title: string; detail: string } {
       const node = typeof a.node === "string" && a.node.startsWith("judge:") ? a.node : null;
       return {
         title: node ? `judge model · ${node.slice(6)}` : "model call",
-        detail: `${a.prompt_version ?? ""}${tokens}${a.cost_usd != null ? " · " + usd(a.cost_usd as number) : ""}`,
+        detail: `${a.prompt_version ?? ""}${tokens}${a.cost_usd != null ? " · " + usd(a.cost_usd as number) : ""}${a.provider ? " · via " + a.provider : ""}`,
       };
     }
     case "tool_call":

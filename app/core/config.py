@@ -34,8 +34,9 @@ class Settings(BaseSettings):
     # UI needs no credential. Never enable where a proxy on the same host forwards
     # outside traffic. Deployed, put an identity proxy (e.g. IAP) in front instead.
     trust_loopback: bool = False
-    # Which agent serves POST /v1/tasks. Switch to "graph" once its nodes are implemented.
-    task_agent: Literal["baseline", "graph"] = "baseline"
+    # Which agent serves POST /v1/tasks when the request does not choose. "baseline"
+    # (plain RAG) stays available as the control group for comparisons.
+    task_agent: Literal["baseline", "graph"] = "graph"
     max_graph_steps: int = 8
     max_tool_calls: int = 4
     task_timeout_seconds: float = 60

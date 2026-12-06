@@ -37,6 +37,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         rulepacks_dir=str(tmp_path / "packs"),
         traces_dir=str(tmp_path / "traces"),
         admin_api_key=KEY,
+        task_agent="baseline",  # these tests exercise the baseline pipeline
         _env_file=None,
     )
     app.dependency_overrides[get_settings] = lambda: settings

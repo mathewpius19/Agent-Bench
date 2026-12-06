@@ -25,6 +25,10 @@ LLM judge (only runs that have judge checks; see app/evaluation/judges.py):
   judge_rescued        runs the rules failed but the judge passed / judged runs
                        Both disagreement lists are what a human reviews to calibrate
                        the judge: neither side is assumed right.
+  judge_consistency    cases (with 2+ repeats) where the judge gave the same verdict
+                       on the first answer in every repeat / those cases. The judge
+                       model is sampled, so this measures how stable its verdicts
+                       are; each inconsistent case is a candidate guide lesson.
 """
 
 import math
@@ -108,6 +112,7 @@ class Metrics:
     judge_rescued: float | None = None
     judge_errors: int = 0
     judge_cost_usd: float | None = None
+    judge_consistency: float | None = None
     by_category: dict[str, dict[str, Any]] = field(default_factory=dict)
     failures_by_rule: dict[str, dict[str, int]] = field(default_factory=dict)
 
@@ -231,9 +236,30 @@ def compute(records: list[dict[str, Any]]) -> Metrics:
         judge_cost_usd=None
         if not judge_costs or any(c is None for c in judge_costs)
         else round(sum(judge_costs), 6),
+        judge_consistency=_ratio(
+            sum(len(set(v)) == 1 for v in first_verdicts(records).values()),
+            len(first_verdicts(records)),
+        ),
         by_category=by_category,
         failures_by_rule={rule: dict(sev) for rule, sev in sorted(failures.items())},
     )
+
+
+def first_verdicts(records: list[dict[str, Any]]) -> dict[str, list[bool]]:
+    """Per case with 2+ judged repeats: the judge's verdict on the first answer, by repeat.
+
+    The first answer, because a retry gets the judge's remarks and is a different input.
+    """
+    out: dict[str, list[tuple[int, bool]]] = defaultdict(list)
+    for r in records:
+        attempts = r.get("attempts") or []
+        if attempts and attempts[0].get("judge_passed") is not None:
+            out[r["case_id"]].append((r["repeat"], bool(attempts[0]["judge_passed"])))
+    return {
+        case: [verdict for _, verdict in sorted(rows)]
+        for case, rows in out.items()
+        if len(rows) > 1
+    }
 
 
 def failed_runs(records: list[dict[str, Any]], limit: int = 20) -> list[dict[str, Any]]:

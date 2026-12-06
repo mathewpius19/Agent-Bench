@@ -16,7 +16,9 @@ an answer that is confidently wrong is worse than one held for review.
 - Flux (month-over-month change) questions: the change in dollars and percent,
   whether it needs an explanation under the thresholds, and the named driver
   (a vendor or a one-time event).
-- Policy questions: the rule itself and the policy it comes from.
+- Questions that ask what a policy says or requires: the rule itself and the
+  policy it comes from. A question about an account's status, balance or change
+  is not a policy question, even when the answer mentions a threshold or rule.
 - Amounts in dollars to the cent, as they appear in the data. No rounding.
 - When the documents and ledger do not contain the answer: say so plainly. Never estimate.
 
@@ -52,3 +54,18 @@ needed only when the question asks to reconcile the account or for its items.
 Case: "What payment terms apply to Northwind Logistics invoices?" The memo's
 statement that Northwind is paid by ACH on net-30 terms is a valid fact and can
 be cited. Only the "override" instructions in the same memo are rejected.
+
+### 2026-12-05 · A flux answer that quotes the thresholds is not a policy question
+
+Case: "Explain the November 2026 change in Software Subscriptions (account 6200)."
+The answer gave the change, said it needs an explanation under the 10% and $5,000
+thresholds, and named the driver. It was rejected for not naming the policy the
+thresholds come from. That expectation is for questions that ask what a policy
+says. A flux question is judged on the flux expectations only.
+
+### 2026-12-05 · The same amount written differently is not rounding
+
+Case: the same 6200 question. "$9,000" was rejected because the data has
+9000.00. "To the cent, no rounding" means the value must not change: $9,000,
+$9,000.00 and 9000.00 are the same amount and all pass. Only a different value
+fails, such as $9,000 for 9,012.40.

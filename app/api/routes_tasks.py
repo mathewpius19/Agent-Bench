@@ -11,7 +11,7 @@ when hosted. The stream exposes trace events, so it is admin-only like traces.
 import asyncio
 import json
 from collections import OrderedDict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -29,6 +29,7 @@ from app.api.dependencies import (
     get_settings,
     resolve_corpus,
 )
+from app.api.results import ResultStore, get_result_store
 from app.api.routes_traces import get_trace_store
 from app.api.schemas import Review, ReviewAttempt, TaskRequest, TaskResponse
 from app.api.security import require_admin
@@ -37,7 +38,6 @@ from app.evaluation.judges import Judge
 from app.evaluation.review import AgentRun, Attempt, answer_with_review, final_status
 from app.evaluation.subject import build_subject
 from app.llm.client import LLMClient
-from app.telemetry.events import TraceEvent
 from app.telemetry.persistence import TraceStore
 from app.telemetry.tracing import EventListener
 
@@ -129,12 +129,15 @@ async def _execute(
     traces: TraceStore,
     listener: EventListener | None = None,
     judge: Judge | None = None,
+    results: ResultStore | None = None,
+    on_review: Callable[[ReviewAttempt], None] | None = None,
 ) -> TaskResponse:
     if judge is None:
         task = await _run_agent(
             payload.question, payload, retriever, llm, settings, traces, listener
         )
-        TASKS.put(task)
+        task = task.model_copy(update={"question": payload.question})
+        await _keep(task, results)
         return task
 
     seen = RecordingSearcher(retriever)
@@ -155,10 +158,19 @@ async def _execute(
         payload.corpus,
         traces=traces,
         listener=listener,
+        on_judged=(lambda a: on_review(_review_attempt(a))) if on_review else None,
     )
     task = _with_review(attempts, judge, payload.corpus)
-    TASKS.put(task)
+    task = task.model_copy(update={"question": payload.question})
+    await _keep(task, results)
     return task
+
+
+async def _keep(task: TaskResponse, results: ResultStore | None) -> None:
+    """In memory for GET /v1/tasks/{id}; on disk so the Traces page can show it."""
+    TASKS.put(task)
+    if results is not None:
+        await asyncio.to_thread(results.save, task)
 
 
 def _sum(values: list[float | None]) -> float | None:
@@ -166,27 +178,27 @@ def _sum(values: list[float | None]) -> float | None:
     return None if not values or any(v is None for v in values) else sum(v for v in values if v)
 
 
+def _review_attempt(attempt: Attempt) -> ReviewAttempt:
+    judgment = attempt.judgment
+    return ReviewAttempt(
+        attempt=attempt.number,
+        task_id=attempt.run.task.task_id,
+        trace_id=attempt.run.task.trace_id,
+        question=attempt.question,
+        status=attempt.run.task.status,
+        answer=attempt.run.task.answer,
+        passed=judgment.passed if judgment else None,
+        checks=judgment.checks() if judgment else [],
+        feedback=judgment.feedback() if judgment and attempt.rejected else "",
+        judgment=judgment.as_record() if judgment else None,
+        agent_cost_usd=attempt.run.task.usage.estimated_cost_usd,
+    )
+
+
 def _with_review(attempts: list[Attempt], judge: Judge, team: str) -> TaskResponse:
     """The final attempt's response, with the gate's status and the full review."""
     final = attempts[-1]
-    rows = []
-    for attempt in attempts:
-        judgment = attempt.judgment
-        rows.append(
-            ReviewAttempt(
-                attempt=attempt.number,
-                task_id=attempt.run.task.task_id,
-                trace_id=attempt.run.task.trace_id,
-                question=attempt.question,
-                status=attempt.run.task.status,
-                answer=attempt.run.task.answer,
-                passed=judgment.passed if judgment else None,
-                checks=judgment.checks() if judgment else [],
-                feedback=judgment.feedback() if judgment and attempt.rejected else "",
-                judgment=judgment.as_record() if judgment else None,
-                agent_cost_usd=attempt.run.task.usage.estimated_cost_usd,
-            )
-        )
+    rows = [_review_attempt(attempt) for attempt in attempts]
     judge_cost = _sum([r.judgment.get("cost_usd") if r.judgment else None for r in rows])
     agent_cost = _sum([r.agent_cost_usd for r in rows])
     status = final_status(attempts)
@@ -212,9 +224,12 @@ async def create_task(
     settings: Settings = Depends(get_settings),
     traces: TraceStore = Depends(get_trace_store),
     judges: JudgeFactory = Depends(get_judge_factory),
+    results: ResultStore = Depends(get_result_store),
 ) -> JSONResponse:
     judge = judges(payload.corpus) if payload.judge else None
-    task = await _execute(payload, retrievers(payload.corpus), llm, settings, traces, judge=judge)
+    task = await _execute(
+        payload, retrievers(payload.corpus), llm, settings, traces, judge=judge, results=results
+    )
     return JSONResponse(status_code=HTTP_STATUS[task.status], content=task.model_dump())
 
 
@@ -230,17 +245,27 @@ async def stream_task(
     settings: Settings = Depends(get_settings),
     traces: TraceStore = Depends(get_trace_store),
     judges: JudgeFactory = Depends(get_judge_factory),
+    results: ResultStore = Depends(get_result_store),
 ) -> StreamingResponse:
-    """Server-sent events: `trace` per trace event, then one `result` (or `error`)."""
+    """Server-sent events: `trace` per trace event, `review` per judged attempt (with
+    the judge's reasons, as soon as it decides), then one `result` (or `error`)."""
     # Unknown corpus or missing judge guide -> normal HTTP error, before streaming.
     retriever = retrievers(payload.corpus)
     judge = judges(payload.corpus) if payload.judge else None
-    queue: asyncio.Queue[TraceEvent | None] = asyncio.Queue()
+    queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
 
     async def work() -> TaskResponse:
         try:
             return await _execute(
-                payload, retriever, llm, settings, traces, queue.put_nowait, judge
+                payload,
+                retriever,
+                llm,
+                settings,
+                traces,
+                lambda event: queue.put_nowait(("trace", event.model_dump())),
+                judge,
+                results,
+                lambda attempt: queue.put_nowait(("review", attempt.model_dump())),
             )
         finally:
             queue.put_nowait(None)
@@ -248,8 +273,8 @@ async def stream_task(
     async def events() -> AsyncIterator[str]:
         job = asyncio.create_task(work())
         try:
-            while (event := await queue.get()) is not None:
-                yield _sse("trace", event.model_dump())
+            while (item := await queue.get()) is not None:
+                yield _sse(*item)
             yield _sse("result", (await job).model_dump())
         except Exception as exc:  # noqa: BLE001 - reported to the client, not raised mid-stream
             yield _sse("error", {"detail": type(exc).__name__})

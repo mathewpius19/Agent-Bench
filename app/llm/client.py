@@ -25,6 +25,10 @@ class LLMResponse:
     duration_ms: float | None
     finish_reason: str | None
     cost_usd: float | None = None
+    # OpenRouter only: which upstream provider served the call, and the generation
+    # ID that names this call on OpenRouter's Activity page (for cost reconciliation).
+    provider: str | None = None
+    generation_id: str | None = None
 
 
 class LLMClient(Protocol):
@@ -92,6 +96,8 @@ def parse_openrouter_response(data: dict[str, Any], duration_ms: float) -> LLMRe
         duration_ms=duration_ms,
         finish_reason=choices[0].get("finish_reason"),
         cost_usd=usage.get("cost"),
+        provider=data.get("provider") if isinstance(data.get("provider"), str) else None,
+        generation_id=data.get("id") if isinstance(data.get("id"), str) else None,
     )
 
 

@@ -346,6 +346,16 @@ uv run --extra rag python -m scripts.run_evals --dataset datasets/accounting-clo
     --pack examples/rulepacks/accounting-close.yaml --corpus accounting-close --agent graph --judge
 ```
 
+### How to ask (for people using the platform)
+
+The **How to ask** tab in the UI (`web/src/pages/Guide.tsx`) tells users how to
+phrase a question for an accurate answer and what the assistant cannot do: name
+the account and period, one question per task, say how much detail you want, ask
+for a policy when you want the policy, no memory between questions, about 150
+words at most (the search model reads 256 tokens), read-only, and limits of
+4 tool calls, 8 steps and 60 seconds. It also explains each result status and
+that the judge is a sampled model whose recurring mistakes become guide lessons.
+
 ## Storage and deployment design
 
 | Data | Local design | Hosted design |

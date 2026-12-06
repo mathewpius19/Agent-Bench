@@ -106,11 +106,17 @@ def get_llm_client(settings: Settings = Depends(get_settings)) -> LLMClient:
 JudgeFactory = Callable[[str], "Judge"]
 
 
-def build_judge(settings: Settings, teams: set[str], model: str | None = None) -> "Judge":
+def build_judge(
+    settings: Settings,
+    teams: set[str],
+    model: str | None = None,
+    default_if_missing: bool = False,
+) -> "Judge":
     """The LLM judge for `teams` (corpus names), with each team's guide loaded now.
 
-    Raises GuideError when a team has no judge_guides/<team>/team.md. Guides are
-    read on every call, so an approved lesson applies to the next request.
+    A team without judge_guides/<team>/team.md raises GuideError (evals: a guide is
+    deliberate), or with `default_if_missing` (live) gets the generic expectations.
+    Guides are read on every call, so an approved lesson applies to the next request.
     """
     from app.evaluation.judges import Judge, load_guide
 
@@ -124,19 +130,20 @@ def build_judge(settings: Settings, teams: set[str], model: str | None = None) -
         settings.openrouter_base_url,
         key,
     )
-    guides = {team: load_guide(settings.judge_guides_dir, team) for team in sorted(teams)}
+    guides = {
+        team: load_guide(settings.judge_guides_dir, team, default_if_missing)
+        for team in sorted(teams)
+    }
     return Judge(llm, guides, min_groundedness=settings.judge_min_groundedness)
 
 
 def get_judge_factory(settings: Settings = Depends(get_settings)) -> JudgeFactory:
-    """team -> Judge for live tasks. Missing guide -> 422; no model configured -> 503."""
-    from app.evaluation.judges import GuideError
+    """team -> Judge for live tasks. No guide yet -> generic expectations; no judge
+    model configured -> 503."""
 
     def factory(team: str) -> "Judge":
         try:
-            return build_judge(settings, {team})
-        except GuideError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            return build_judge(settings, {team}, default_if_missing=True)
         except ValueError as exc:
             raise HTTPException(status_code=503, detail="judge_not_configured") from exc
 

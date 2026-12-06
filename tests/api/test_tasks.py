@@ -62,6 +62,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         traces_dir=str(tmp_path / "traces"),
         admin_api_key="k",
         task_timeout_seconds=1,
+        task_agent="baseline",  # these tests exercise the baseline pipeline
         _env_file=None,
     )
     app.dependency_overrides[get_settings] = lambda: settings

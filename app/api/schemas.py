@@ -121,6 +121,7 @@ class TaskResponse(BaseModel):
     repairs: int | None = None  # verifier-driven redrafts (graph only)
     model_calls: int | None = None
     review: Review | None = None  # set when the request asked for judge=true
+    question: str | None = None  # what the user asked (set by the task routes)
 
 
 class UploadedDocument(BaseModel):

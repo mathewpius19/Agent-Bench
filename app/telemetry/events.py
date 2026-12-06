@@ -61,6 +61,9 @@ ALLOWED_ATTRIBUTES = frozenset(
         "expectations_total",
         "expectations_unmet",
         "failed_checks",
+        # Which upstream provider served a model call, and OpenRouter's ID for it.
+        "provider",
+        "generation_id",
     }
 )
 MAX_STRING_CHARS = 200

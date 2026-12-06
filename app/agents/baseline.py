@@ -18,6 +18,7 @@ from app.api.schemas import Citation, TaskResponse, TaskStatus, Usage, Verificat
 from app.core.ids import new_id
 from app.llm.client import LLMClient, LLMError, LLMResponse
 from app.llm.prompts import ANSWER_PROMPT_VERSION, ANSWER_SCHEMA, build_answer_messages
+from app.llm.usage import call_attributes
 from app.telemetry.events import EventName
 from app.telemetry.persistence import TraceStore
 from app.telemetry.tracing import EventListener, Tracer
@@ -77,9 +78,7 @@ async def run_baseline_task(
                     llm_response = await llm.generate(
                         build_answer_messages(question, evidence), response_schema=ANSWER_SCHEMA
                     )
-                    call["input_tokens"] = llm_response.input_tokens
-                    call["output_tokens"] = llm_response.output_tokens
-                    call["cost_usd"] = llm_response.cost_usd
+                    call.update(call_attributes(llm_response))
                 try:
                     grounded = parse_grounded_answer(llm_response.text, set(aliases))
                 except AnswerValidationError as exc:
