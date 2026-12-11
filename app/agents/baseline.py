@@ -6,6 +6,7 @@ these steps later; the validation step calls the learner's synthesizer.
 
 import asyncio
 import time
+from typing import Any
 
 from app.agents.common import (
     NO_EVIDENCE_ANSWER,
@@ -35,8 +36,11 @@ async def run_baseline_task(
     corpus: str = "engineering-docs",
     trace_store: TraceStore | None = None,
     listener: EventListener | None = None,
+    conversation: list[dict[str, Any]] | None = None,
 ) -> TaskResponse:
-    """Run one task. Every step is traced; the trace is saved if a store is given."""
+    """Run one task. Every step is traced; the trace is saved if a store is given.
+    `conversation`: earlier turns as answer context (the baseline has no tools, so
+    nothing is carried)."""
     task_id, trace_id = new_id("task"), new_id("trace")
     tracer = Tracer(task_id, trace_id, listener=listener)
     tracer.record("task_started", question_chars=len(question), corpus=corpus)
@@ -76,7 +80,8 @@ async def run_baseline_task(
                     prompt_version=ANSWER_PROMPT_VERSION,
                 ) as call:
                     llm_response = await llm.generate(
-                        build_answer_messages(question, evidence), response_schema=ANSWER_SCHEMA
+                        build_answer_messages(question, evidence, conversation),
+                        response_schema=ANSWER_SCHEMA,
                     )
                     call.update(call_attributes(llm_response))
                 try:

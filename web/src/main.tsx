@@ -12,15 +12,24 @@ import { Traces } from "./pages/Traces";
 function Pages() {
   const location = useLocation();
   return (
-    <ErrorBoundary resetKey={location.pathname}>
-      <Routes>
-        <Route path="/" element={<Runner />} />
-        <Route path="/traces" element={<Traces />} />
-        <Route path="/traces/:traceId" element={<Traces />} />
-        <Route path="/ledger" element={<Ledger />} />
-        <Route path="/guide" element={<Guide />} />
-      </Routes>
-    </ErrorBoundary>
+    <>
+      {/* The Runner stays mounted on every tab, only hidden, so a conversation and a
+          running task survive switching to Traces or the guide and back. */}
+      <div hidden={location.pathname !== "/"}>
+        <ErrorBoundary resetKey={location.pathname}>
+          <Runner />
+        </ErrorBoundary>
+      </div>
+      <ErrorBoundary resetKey={location.pathname}>
+        <Routes>
+          <Route path="/" element={null} />
+          <Route path="/traces" element={<Traces />} />
+          <Route path="/traces/:traceId" element={<Traces />} />
+          <Route path="/ledger" element={<Ledger />} />
+          <Route path="/guide" element={<Guide />} />
+        </Routes>
+      </ErrorBoundary>
+    </>
   );
 }
 

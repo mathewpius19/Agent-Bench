@@ -5,6 +5,7 @@ so the API can be wired up; the body of `parse_grounded_answer` is yours.
 """
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,6 +47,8 @@ def parse_grounded_answer(raw_text: str, evidence_ids: set[str]) -> GroundedAnsw
     4. Every cited ID must be in evidence_ids. Name the unknown ID in the error.
     5. If insufficient_evidence is False, at least one ID must be cited.
     6. Drop duplicate IDs, keeping first-seen order.
+    7. Remove evidence IDs written into the answer text, e.g. "(chunk-6)" or
+       "[chunk-6, chunk-7]". Citations belong in cited_chunk_ids.
     """
 
     if not isinstance(raw_text, str):
@@ -65,7 +68,14 @@ def parse_grounded_answer(raw_text: str, evidence_ids: set[str]) -> GroundedAnsw
         raise AnswerValidationError(f"Unexpected keys: {sorted(extra)}")
 
     answer = value["answer"]
-    if not isinstance(answer, str) or not answer.strip():
+    if isinstance(answer, str):
+        answer = re.sub(
+            r"\s*[(\[]\s*(?:(?:see|sources?|from)\s*:?\s*)?chunk-\d+(?:\s*(?:,|;|and)\s*chunk-\d+)*\s*[)\]]",
+            "",
+            answer,
+            flags=re.IGNORECASE,
+        ).strip()
+    if not isinstance(answer, str) or not answer:
         raise AnswerValidationError("'answer' must be a non-blank string")
     cited = value["cited_chunk_ids"]
     if not isinstance(cited, list) or not all(isinstance(cid, str) for cid in cited):
@@ -156,7 +166,9 @@ def make_synthesize_node(deps: NodeDeps) -> NodeFn:
             {"chunk_id": a, "text": e["text"], "source": e["source"], "score": e["score"]}
             for a, e in aliases.items()
         ]
-        messages = build_answer_messages(state["question"], prompt_evidence)
+        messages = build_answer_messages(
+            state["question"], prompt_evidence, state.get("conversation")
+        )
 
         if repairing and previous and verification:
             cited_aliases = [

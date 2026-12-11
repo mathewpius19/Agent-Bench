@@ -6,7 +6,9 @@ import {
   CircleDot,
   ExternalLink,
   FileSearch,
+  MessagesSquare,
   Play,
+  Plus,
   RotateCcw,
   Scale,
   ShieldCheck,
@@ -16,12 +18,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { getJSON, isUnauthorized, streamTask } from "../api";
 import { Badge, Card, Empty, ErrorNote, JsonBlock, NotAuthorized, Spinner, Stat, StatusBadge, cx } from "../components/ui";
 import { buildSpans, count, describe, ms, usd, type Span, type SpanKind } from "../lib";
 import { JudgeReasons, ReviewCard } from "../components/review";
-import type { Agent, Corpus, ReviewAttempt, TaskResponse, TraceEvent } from "../types";
+import type { Agent, Corpus, ReviewAttempt, SessionTurn, TaskResponse, TraceEvent } from "../types";
 
 interface Example {
   question: string;
@@ -262,17 +264,17 @@ function AnswerCard({ result, running }: { result: TaskResponse | null; running:
             )}
           </div>
         ) : null}
-        {withheld && result.answer && (
+        {withheld && (result.answer ?? result.withheld_answer) && (
           <div className="border-l-2 border-amber-300 pl-3 dark:border-amber-500/50">
             <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">
               What the model answered (not returned to the user as correct)
             </div>
-            <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">{result.answer}</p>
+            <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">{result.answer ?? result.withheld_answer}</p>
           </div>
         )}
         {withheld ? null : (
           <>
-            {result.insufficient_evidence && <Badge tone="amber">abstained: insufficient evidence</Badge>}
+            {result.insufficient_evidence && <Badge tone="amber">not answered from the documents</Badge>}
             <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{result.answer}</p>
           </>
         )}
@@ -326,6 +328,7 @@ function ToolCalls({ result }: { result: TaskResponse }) {
               <Wrench className="size-4 text-amber-500" />
               <span className="font-mono text-sm font-medium">{call.tool}</span>
               <StatusBadge status={call.status === "ok" ? "ok" : "error"} />
+              {call.from_turn != null && <Badge tone="indigo">from question {call.from_turn}</Badge>}
               {call.status !== "ok" && <Badge tone="red">{call.status}</Badge>}
               <span className="ml-auto font-mono text-xs text-slate-400">{ms(call.duration_ms)}</span>
             </div>
@@ -349,10 +352,56 @@ function ToolCalls({ result }: { result: TaskResponse }) {
   );
 }
 
+// --- conversation -------------------------------------------------------------------
+
+interface Turn {
+  question: string;
+  standalone: string | null;
+  status: string;
+  traceId: string;
+}
+
+const newSessionId = () => crypto.randomUUID();
+
+function Conversation({ turns, maxTurns, onNew, disabled }: { turns: Turn[]; maxTurns: number; onNew: () => void; disabled: boolean }) {
+  return (
+    <Card
+      title={<span className="inline-flex items-center gap-2"><MessagesSquare className="size-4 text-indigo-500" /> Conversation</span>}
+      actions={
+        <button type="button" onClick={onNew} disabled={disabled} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline disabled:opacity-50 dark:text-indigo-400">
+          <Plus className="size-3" /> New conversation
+        </button>
+      }
+    >
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        {turns.length} of {maxTurns} questions. Each answer builds on the earlier ones: a follow-up is rewritten into a full question, earlier
+        answers are passed as context (held ones labelled as unverified), and earlier ledger results can be cited again. Start a message with
+        "start over" or "forget that" to clear it.
+      </p>
+      {turns.length > 0 && (
+        <ol className="mt-3 space-y-2">
+          {turns.map((t, i) => (
+            <li key={t.traceId} className="rounded-lg border border-slate-200 p-2.5 text-sm dark:border-slate-800">
+              <div className="flex items-start gap-2">
+                <span className="font-mono text-xs text-slate-400">{i + 1}</span>
+                <span className="min-w-0 flex-1">{t.question}</span>
+                <StatusBadge status={t.status} />
+              </div>
+              {t.standalone && <div className="mt-1 pl-5 text-xs text-slate-500 dark:text-slate-400">Understood as: {t.standalone}</div>}
+              <Link to={`/traces/${t.traceId}`} className="mt-1 inline-block pl-5 text-xs text-indigo-600 hover:underline dark:text-indigo-400">trace</Link>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Card>
+  );
+}
+
 // --- page -------------------------------------------------------------------------
 
 export function Runner() {
   const [params] = useSearchParams();
+  const { pathname } = useLocation();
   const [corpora, setCorpora] = useState<Corpus[]>([]);
   const [corpus, setCorpus] = useState(params.get("corpus") ?? "accounting-close");
   const [agent, setAgent] = useState<Agent>("graph");
@@ -368,19 +417,42 @@ export function Runner() {
   const [running, setRunning] = useState(false);
   const [unauthorized, setUnauthorized] = useState(false);
   const [ranAgent, setRanAgent] = useState<Agent>("graph");
+  const [sessionId, setSessionId] = useState(newSessionId);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [maxTurns, setMaxTurns] = useState(5);
+  const [liveSession, setLiveSession] = useState<SessionTurn | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => {
     getJSON<Corpus[]>("/v1/corpora").then(setCorpora).catch(() => setCorpora([]));
   }, []);
+  // Read ?q= and ?corpus= only on this page: the Runner stays mounted behind the
+  // other tabs, and their query strings must not change its corpus (that would
+  // end the conversation).
   useEffect(() => {
+    if (pathname !== "/") return;
     const q = params.get("q");
     if (q) setQuestion(q);
     const c = params.get("corpus");
     if (c) setCorpus(c);
-  }, [params]);
+  }, [params, pathname]);
 
   const spans = useMemo(() => buildSpans(events), [events]);
+  const full = turns.length >= maxTurns;
+
+  function newConversation() {
+    setSessionId(newSessionId());
+    setTurns([]);
+    setEvents([]);
+    setResult(null);
+    setReviews([]);
+    setError(null);
+    setLiveSession(null);
+    setNotice(null);
+  }
+  // A conversation belongs to one corpus.
+  useEffect(newConversation, [corpus]);
 
   async function run() {
     if (!question.trim() || running) return;
@@ -393,13 +465,32 @@ export function Runner() {
     setUnauthorized(false);
     setRanAgent(agent);
     setRanJudge(judge);
+    setLiveSession(null);
+    setNotice(null);
+    const asked = question.trim();
     try {
       await streamTask(
-        { question: question.trim(), corpus, agent, fixture, allow_tools: allowTools, judge },
+        { question: asked, corpus, agent, fixture, allow_tools: allowTools, judge, session_id: sessionId },
         {
           onEvent: (event) => setEvents((prev) => [...prev, event]),
           onReview: (attempt) => setReviews((prev) => [...prev, attempt]),
-          onResult: setResult,
+          onSession: (session) => {
+            setLiveSession(session);
+            setMaxTurns(session.max_turns);
+            if (session.cleared) setTurns([]);
+          },
+          onCleared: (detail) => {
+            setTurns([]);
+            setNotice(detail);
+            setQuestion("");
+          },
+          onResult: (task) => {
+            setResult(task);
+            const turn = { question: asked, standalone: task.session?.standalone_question ?? null, status: task.status, traceId: task.trace_id };
+            // After a reset the server's conversation starts again at this question.
+            setTurns((prev) => (task.session?.cleared ? [turn] : [...prev, turn]));
+            setQuestion("");
+          },
           onError: (message) => setError(`The task failed: ${message}`),
         },
         abort.current.signal,
@@ -486,7 +577,7 @@ export function Runner() {
                 }}
                 rows={4}
                 maxLength={2000}
-                placeholder="One question, with specifics: the account and period, or the service name."
+                placeholder={turns.length ? "Ask a follow-up, or a new question." : "One question, with specifics: the account and period, or the service name."}
                 className="mt-1 w-full resize-y rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700"
               />
             </label>
@@ -510,6 +601,15 @@ export function Runner() {
                 </span>
               </span>
             </label>
+            {full && (
+              <div className="rounded-lg bg-amber-50 p-2.5 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                This conversation has reached its {maxTurns} questions. Type "start over" (optionally followed by a question) or start a new
+                conversation to keep asking.
+              </div>
+            )}
+            {notice && !running && (
+              <div className="rounded-lg bg-indigo-50 p-2.5 text-sm text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-200">{notice}</div>
+            )}
             <div className="flex gap-2">
               {running ? (
                 <button type="button" onClick={() => abort.current?.abort()} className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 dark:bg-slate-700">
@@ -523,6 +623,7 @@ export function Runner() {
             </div>
           </form>
         </Card>
+        <Conversation turns={turns} maxTurns={maxTurns} onNew={newConversation} disabled={running} />
         {examples.length > 0 && (
           <Card title="Try one">
             <ul className="space-y-1.5">
@@ -557,6 +658,14 @@ export function Runner() {
               </div>
             )}
             {error && <ErrorNote>{error}</ErrorNote>}
+            {(result?.session ?? liveSession)?.standalone_question && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+                <span className="font-medium">Understood as:</span> {(result?.session ?? liveSession)?.standalone_question}
+                <span className="mt-0.5 block text-xs text-indigo-700/80 dark:text-indigo-300/80">
+                  Your follow-up, rewritten with this conversation's earlier questions. If this is not what you meant, ask again in full.
+                </span>
+              </div>
+            )}
             <AnswerCard result={result} running={running} />
             {result?.review && <ReviewCard review={result.review} />}
             {(spans.length > 0 || running) && (

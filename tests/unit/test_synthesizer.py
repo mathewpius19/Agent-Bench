@@ -106,3 +106,20 @@ def test_wrong_types_are_rejected(overrides: dict[str, Any]) -> None:
 
 def test_validation_error_is_a_value_error() -> None:
     assert issubclass(AnswerValidationError, ValueError)
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Thresholds are 10% and $5,000 (chunk-1).", "Thresholds are 10% and $5,000."),
+        ("Driven by DataCo [chunk-1, chunk-2]. Done.", "Driven by DataCo. Done."),
+        ("It is reconciled (see chunk-2) today.", "It is reconciled today."),
+        ("Per policy (source: chunk-1 and chunk-2).", "Per policy."),
+        ("No markers here (account 1010).", "No markers here (account 1010)."),
+    ],
+)
+def test_evidence_ids_are_removed_from_the_answer_text(text: str, expected: str) -> None:
+    reply = json.dumps(
+        {"answer": text, "cited_chunk_ids": ["chunk-1"], "insufficient_evidence": False}
+    )
+    assert parse_grounded_answer(reply, {"chunk-1", "chunk-2"}).answer == expected

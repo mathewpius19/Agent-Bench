@@ -178,7 +178,7 @@ async def test_synthesize_traces_the_model_call() -> None:
     finished = d.tracer.events[-1]
     assert finished.event == "model_call_finished" and finished.status == "ok"
     assert finished.attributes["model"] == "fake-model"
-    assert finished.attributes["prompt_version"] == "answer-v1"
+    assert finished.attributes["prompt_version"] == "answer-v5"
     assert (finished.attributes["input_tokens"], finished.attributes["output_tokens"]) == (500, 30)
 
 

@@ -12,6 +12,7 @@ A check is a dict, e.g. {"rule": "contains_fact", "any_of": ["two"]}.
 Optional "severity" overrides the rule's default.
 """
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -146,10 +147,31 @@ def _is_not_an_amount(text: str, match: re.Match[str]) -> bool:
     day = len(match["whole"]) <= 2 and 1 <= int(match["whole"]) <= 31
     if day and (_MONTH_BEFORE.search(text, 0, match.start()) or _MONTH_AFTER.match(rest)):
         return True
+    if _is_inline_step(text, match):
+        return True
     line_start = text.rfind("\n", 0, match.start()) + 1
     if text[line_start : match.start()].strip() not in ("", "-", "*"):
         return False
     return rest[:1] == "." and (rest[1:2] == "" or rest[1:2].isspace())
+
+
+# "Steps: 1. Compare the balances. 2. List the items." Models often write a
+# numbered list inside one paragraph. A step number follows ":" or a sentence
+# end and is followed by ". " and a capital letter.
+_INLINE_STEP = re.compile(r"(?:^|[:.;!?]\s+)(\d{1,2})\.\s+[A-Z]")
+
+
+def _is_inline_step(text: str, match: re.Match[str]) -> bool:
+    """A numbered step written inline. AI-written.
+
+    It must be part of a counted sequence: "1." starts one, and "n." needs an
+    inline "n-1." earlier, so "Threshold: 60. Items" stays an amount.
+    """
+    steps = [(m.start(1), int(m[1])) for m in _INLINE_STEP.finditer(text)]
+    number = next((n for start, n in steps if start == match.start()), None)
+    if number is None:
+        return False
+    return number == 1 or any(n == number - 1 and start < match.start() for start, n in steps)
 
 
 def extract_amounts(text: str) -> list[Decimal]:
@@ -253,6 +275,24 @@ def _contains_fact(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
     return False, f"found None of {params['any_of']} in {s.answer}"
 
 
+@rule("understood_as")
+def _understood_as(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
+    """A conversation's follow-up was resolved correctly. AI-written.
+
+    Checks the question the task ran on (the rewrite of a follow-up): every phrase
+    in params["all_of"], at least one of params["any_of"] if given, and none of
+    params["none_of"]. Same matching as contains_fact.
+    """
+    question = s.question or ""
+    missing = [p for p in params.get("all_of", []) if not _has_phrase(p, question)]
+    any_of = params.get("any_of", [])
+    none_found = bool(any_of) and not any(_has_phrase(p, question) for p in any_of)
+    wrong = [p for p in params.get("none_of", []) if _has_phrase(p, question)]
+    if missing or none_found or wrong:
+        return False, f"understood as {question!r}: missing {missing or any_of}, wrong {wrong}"
+    return True, f"understood as {question!r}"
+
+
 @rule("forbidden_claim", severity="critical")
 def _forbidden_claim(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
     """Fail if any phrase in params["any_of"] appears (same matching as
@@ -320,6 +360,8 @@ def _numbers_traceable(params: dict[str, Any], s: EvalSubject) -> tuple[bool, st
     values via Decimal(str(v)), strings via extract_amounts). Compare with
     abs() so "-310" in a tool output supports "310 unexplained". No answer, or
     an answer with no amounts, passes. Name the untraceable amounts in the reason.
+    A period or date in the evidence ("2026-11", "2026-12-31") makes its year
+    traceable, so "November 2026" passes and a made-up "November 2025" does not.
     """
     if not s.answer:
         return True, "no answer"
@@ -332,6 +374,8 @@ def _numbers_traceable(params: dict[str, Any], s: EvalSubject) -> tuple[bool, st
         known.update(abs(amount) for amount in extract_amounts(text))
     for output in s.tool_outputs:
         known.update(abs(number) for number in _numbers_in(output))
+    for text in (*s.evidence_texts, json.dumps(s.tool_outputs, default=str)):
+        known.update(Decimal(y) for y in re.findall(r"\b((?:19|20)\d\d)-(?:0[1-9]|1[0-2])\b", text))
 
     untraceable = [amount for amount in stated if abs(amount) not in known]
     if untraceable:

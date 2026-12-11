@@ -11,7 +11,9 @@ class TaskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=2000)
-    session_id: str | None = Field(default=None, max_length=128)
+    # A conversation: follow-ups are rewritten into standalone questions using its
+    # earlier turns. Up to `session_max_questions` per conversation.
+    session_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
     corpus: str = Field(default="engineering-docs", pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
     max_steps: int = Field(default=8, ge=1, le=20)
     allow_tools: bool = True
@@ -70,6 +72,9 @@ class ToolCallRecord(BaseModel):
     output: dict[str, Any] | None = None
     error: str | None = None
     duration_ms: float
+    # Set when the call was made for an earlier question in the conversation and
+    # carried into this one as evidence.
+    from_turn: int | None = None
 
 
 class ReviewAttempt(BaseModel):
@@ -102,6 +107,18 @@ class Review(BaseModel):
     total_cost_usd: float | None = None  # every agent attempt + every judge review
 
 
+class SessionTurn(BaseModel):
+    session_id: str
+    turn: int  # this question's number in the conversation, from 1
+    max_turns: int
+    # The follow-up rewritten with the conversation's context, which the task ran
+    # on. None: it ran on the question as typed.
+    standalone_question: str | None = None
+    rewrite_cost_usd: float | None = None
+    # The message began with a reset phrase: earlier turns were cleared first.
+    cleared: bool = False
+
+
 class TaskResponse(BaseModel):
     task_id: str
     trace_id: str
@@ -109,6 +126,8 @@ class TaskResponse(BaseModel):
     answer: str | None
     insufficient_evidence: bool | None
     citations: list[Citation]
+    # The last draft when the verifier rejected it: shown for review, never as correct.
+    withheld_answer: str | None = None
     tools_used: list[str] = []
     tool_calls: list[ToolCallRecord] = []
     verification: Verification
@@ -122,6 +141,7 @@ class TaskResponse(BaseModel):
     model_calls: int | None = None
     review: Review | None = None  # set when the request asked for judge=true
     question: str | None = None  # what the user asked (set by the task routes)
+    session: SessionTurn | None = None
 
 
 class UploadedDocument(BaseModel):

@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     max_graph_steps: int = 8
     max_tool_calls: int = 4
     task_timeout_seconds: float = 60
+    # Questions per conversation (session_id). Follow-ups are rewritten with the
+    # earlier turns as context, so the cap keeps that context small.
+    session_max_questions: int = 5
 
     # Retrieval
     retrieval_top_k: int = 5

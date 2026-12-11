@@ -6,6 +6,9 @@ A case line:
    "checks": [{"rule": "contains_fact", "any_of": ["two"]}],
    "reference": "Two total attempts."}          # optional: graded by the LLM judge
 
+Cases with the same "conversation" are the turns of one conversation, in file
+order: each follow-up is rewritten with the earlier turns, as in the task API.
+
 Checks for a case = pack category defaults + scenario checks + the case's own checks.
 """
 
@@ -38,6 +41,8 @@ class EvalCase(BaseModel):
     fixture: str = Field(default="baseline", pattern=SLUG)
     # Human-written correct answer. The correctness judge grades against it.
     reference: str | None = Field(default=None, min_length=1, max_length=2000)
+    # Turns sharing a conversation id run in order, with the earlier turns as context.
+    conversation: str | None = Field(default=None, pattern=SLUG)
 
 
 @dataclass(frozen=True)

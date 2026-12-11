@@ -89,6 +89,7 @@ def render_run(manifest: dict[str, Any], records: list[dict[str, Any]]) -> str:
             f"{row['critical_failures']} |"
         )
     lines += _judge_section(manifest, records, m)
+    lines += _conversations(records)
     lines += ["", "## Failed checks by rule", ""]
     if m.failures_by_rule:
         lines += ["| Rule | Critical | Major | Minor |", "|---|---|---|---|"]
@@ -213,6 +214,48 @@ def _consistency(records: list[dict[str, Any]], m: Metrics) -> list[str]:
         marks = " ".join("pass" if ok else "FAIL" for ok in v)
         cell = "<br>".join(e.replace("|", "/") for e in unmet) or "(see remarks)"
         lines.append(f"| `{case}` | {marks} | {cell} |")
+    return lines
+
+
+def _conversations(records: list[dict[str, Any]]) -> list[str]:
+    """Turns of each conversation, how each follow-up was understood, pass by repeat."""
+    turns = [r for r in records if r.get("conversation")]
+    if not turns:
+        return []
+    rewrites = [c["passed"] for r in turns for c in r["checks"] if c["rule"] == "understood_as"]
+    # Grouped by case, in dataset order: after a reset, turn numbers start again at 1.
+    chats: dict[str, dict[int, list[dict[str, Any]]]] = {}
+    for r in turns:
+        chats.setdefault(r["conversation"], {}).setdefault(r["case_index"], []).append(r)
+    whole = [
+        all(run_passed(r) for runs in by_turn.values() for r in runs) for by_turn in chats.values()
+    ]
+    lines = [
+        "",
+        "## Conversations",
+        "",
+        "Each follow-up is rewritten with the earlier turns (accepted or held) and runs on",
+        "that question. `understood_as` checks the rewrite; the other checks the answer.",
+        "",
+        "Follow-ups understood correctly: "
+        f"{_pct(sum(rewrites) / len(rewrites) if rewrites else None)}"
+        f" of {len(rewrites)} · conversations passing every turn in every repeat: "
+        f"{sum(whole)} of {len(whole)}",
+        "",
+        "| Conversation | Turn | Asked | Understood as (repeat 1) | Pass by repeat |",
+        "|---|---|---|---|---|",
+    ]
+    for name, by_turn in chats.items():
+        for _, runs in sorted(by_turn.items()):
+            runs = sorted(runs, key=lambda r: r["repeat"])
+            first = runs[0]
+            understood = first.get("standalone_question") or "(as asked)"
+            if first.get("cleared"):
+                understood = f"(cleared) {understood}"
+            verdicts = " ".join("pass" if run_passed(r) else "FAIL" for r in runs)
+            lines.append(
+                f"| `{name}` | {first['turn']} | {first['question']} | {understood} | {verdicts} |"
+            )
     return lines
 
 

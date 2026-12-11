@@ -64,6 +64,9 @@ class AgentState(TypedDict, total=False):
     allow_tools: bool
     max_steps: int  # supervisor visits allowed before a forced finish
     max_tool_calls: int
+    # Earlier turns of a conversation (app/agents/conversation.py context()); context
+    # for the answer, never evidence.
+    conversation: list[dict[str, Any]]
 
     # Progress, updated by nodes.
     step: int  # supervisor visits so far

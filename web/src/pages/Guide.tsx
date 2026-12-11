@@ -38,10 +38,10 @@ const TIPS: Tip[] = [
     better: "What does our cash reconciliation policy require when there is an unexplained difference?",
   },
   {
-    title: "Each question stands on its own",
-    why: "The assistant does not remember earlier questions. Repeat the account and period every time.",
-    weak: "And what about the month before?",
-    better: "Is account 1010 reconciled for October 2026?",
+    title: "Follow-ups build on earlier answers, so check how they were understood",
+    why: "A conversation holds up to 5 questions. Each follow-up is rewritten into a full question, shown as \"Understood as\": check it names the account and period you meant. Earlier answers are passed along as context, including ones held for review (labelled as unverified), and earlier ledger results can be cited again. New facts still need the documents or ledger. To drop everything and begin again, start your message with \"start over\", \"reset\", \"new topic\", \"forget that\" or \"ignore the previous answer\".",
+    weak: "And the other one? (after asking about two accounts)",
+    better: "What about December? (after \"Is account 1010 reconciled for November 2026?\")",
   },
   {
     title: "Keep it short",
@@ -71,6 +71,10 @@ const CANNOT: { title: string; body: ReactNode }[] = [
   {
     title: "When the data has no answer, it says so",
     body: "It answers \"insufficient evidence\" instead of estimating. That is the intended result, not a failure.",
+  },
+  {
+    title: "Off-topic questions are declined",
+    body: "A greeting or \"what can you do?\" gets a short introduction. A question outside the team's subject, like general knowledge, is declined as beyond what it can help with, even when the model knows the answer.",
   },
   {
     title: "It is read-only",

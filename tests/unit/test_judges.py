@@ -157,6 +157,18 @@ async def test_too_many_unsupported_claims_fail_groundedness() -> None:
     assert rules(judgment)["judge_grounded"] is False
 
 
+async def test_statements_about_the_assistant_are_not_scored_against_the_evidence() -> None:
+    _, judgment = await judge_with(
+        claims("about_assistant", "supported", "about_assistant"), review("met")
+    )
+    assert judgment.groundedness == 1.0
+    assert judgment.checks()[0]["reason"] == "1/1 claims supported"
+    assert judgment.feedback() == ""
+    _, intro_only = await judge_with(claims("about_assistant"), review("met"))
+    assert intro_only.groundedness is None
+    assert rules(intro_only)["judge_grounded"] is True
+
+
 async def test_unmet_guide_expectation_fails_and_feeds_back() -> None:
     _, judgment = await judge_with(
         claims("supported", "unsupported"), review("met", "not_met", remarks="Cite the policy.")

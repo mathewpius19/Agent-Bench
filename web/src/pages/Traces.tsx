@@ -1,4 +1,4 @@
-import { Activity, MessageSquareText, RefreshCw } from "lucide-react";
+import { Activity, MessageSquareText, MessagesSquare, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, getJSON, isUnauthorized } from "../api";
@@ -23,34 +23,85 @@ function TraceList({ rows, selected }: { rows: TraceSummary[]; selected?: string
   if (rows.length === 0) {
     return <Empty icon={<Activity className="size-8" />} title="No traces yet">Every task run saves a trace. Run one from the Run tab.</Empty>;
   }
+  // One tile per conversation (same session), or per question with its judge retries.
+  // Traces without a saved result (evals, older runs) stay one tile each.
+  const groups = new Map<string, TraceSummary[]>();
+  for (const row of rows) {
+    const key = row.session_id ?? row.task_trace_id ?? row.trace_id;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
   return (
-    <ul className="-mx-2 divide-y divide-slate-100 dark:divide-slate-800">
-      {rows.map((row) => (
-        <li key={row.trace_id}>
-          <Link
-            to={`/traces/${row.trace_id}`}
+    <ul className="space-y-2">
+      {[...groups.entries()].map(([key, group]) => {
+        const ordered = [...group].sort((a, b) => a.started_at.localeCompare(b.started_at));
+        const conversation = ordered[0].session_id != null;
+        const questions = new Set(ordered.map((r) => r.task_trace_id ?? r.trace_id)).size;
+        const first = ordered[0];
+        return (
+          <li
+            key={key}
             className={cx(
-              "block rounded-lg px-3 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50",
-              row.trace_id === selected && "bg-indigo-50/70 ring-1 ring-inset ring-indigo-200 dark:bg-indigo-500/10 dark:ring-indigo-500/30",
+              "overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800",
+              group.some((r) => r.trace_id === selected) && "border-indigo-300 dark:border-indigo-500/50",
             )}
           >
-            <div className="flex items-center gap-2">
-              <StatusBadge status={row.outcome} />
-              <Badge tone={row.agent === "graph" ? "indigo" : "slate"}>{row.agent}</Badge>
-              {row.judge && <Badge tone={row.judge === "accepted" ? "green" : row.judge === "rejected" ? "red" : "slate"}>judge {row.judge}</Badge>}
-              <span className="truncate text-xs text-slate-500 dark:text-slate-400">{row.corpus}</span>
-              <span className="ml-auto shrink-0 text-xs text-slate-400">{ago(row.started_at)}</span>
-            </div>
-            <div className="mt-1.5 flex items-center gap-3 font-mono text-xs text-slate-500 dark:text-slate-400">
-              <span>{ms(row.duration_ms)}</span>
-              <span>{row.model_calls} model</span>
-              <span>{row.tool_calls} tool</span>
-              <span>{usd(row.cost_usd)}</span>
-              <span className="ml-auto truncate text-slate-400">{row.trace_id.slice(6, 14)}</span>
-            </div>
-          </Link>
-        </li>
-      ))}
+            {(conversation || first.question) && (
+              <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 dark:bg-slate-800/40">
+                {conversation ? <MessagesSquare className="size-4 shrink-0 text-indigo-500" /> : <MessageSquareText className="size-4 shrink-0 text-slate-400" />}
+                <span className="min-w-0 truncate text-xs font-medium text-slate-700 dark:text-slate-200">
+                  {conversation ? `Conversation · ${questions} question${questions === 1 ? "" : "s"}` : first.question}
+                </span>
+                {!conversation && first.final_status && <StatusBadge status={first.final_status} />}
+                <span className="ml-auto shrink-0 text-xs text-slate-400">{ago(group[0].started_at)}</span>
+              </div>
+            )}
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {ordered.map((row, i) => {
+                const task = row.task_trace_id ?? row.trace_id;
+                const startsQuestion = conversation && (i === 0 || (ordered[i - 1].task_trace_id ?? ordered[i - 1].trace_id) !== task);
+                return (
+                  <li key={row.trace_id}>
+                    {startsQuestion && row.cleared && i > 0 && (
+                      <div className="px-3 pt-2 text-[11px] font-medium uppercase tracking-wide text-slate-400">Conversation cleared</div>
+                    )}
+                    {startsQuestion && (
+                      <div className="flex items-start gap-2 px-3 pt-2 text-xs text-slate-700 dark:text-slate-200">
+                        <span className="font-mono text-slate-400">Q{row.turn}</span>
+                        <span className="min-w-0 flex-1">{row.question}</span>
+                        {row.final_status && <StatusBadge status={row.final_status} />}
+                      </div>
+                    )}
+                    <Link
+                      to={`/traces/${row.trace_id}`}
+                      className={cx(
+                        "block px-3 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50",
+                        conversation && "pl-8",
+                        row.trace_id === selected && "bg-indigo-50/70 ring-1 ring-inset ring-indigo-200 dark:bg-indigo-500/10 dark:ring-indigo-500/30",
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        {(row.attempts ?? 1) > 1 && <Badge tone="slate">attempt {row.attempt} of {row.attempts}</Badge>}
+                        <StatusBadge status={row.outcome} />
+                        <Badge tone={row.agent === "graph" ? "indigo" : "slate"}>{row.agent}</Badge>
+                        {row.judge && <Badge tone={row.judge === "accepted" ? "green" : row.judge === "rejected" ? "red" : "slate"}>judge {row.judge}</Badge>}
+                        {!first.question && <span className="truncate text-xs text-slate-500 dark:text-slate-400">{row.corpus}</span>}
+                        {!(conversation || first.question) && <span className="ml-auto shrink-0 text-xs text-slate-400">{ago(row.started_at)}</span>}
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-3 font-mono text-xs text-slate-500 dark:text-slate-400">
+                        <span>{ms(row.duration_ms)}</span>
+                        <span>{row.model_calls} model</span>
+                        <span>{row.tool_calls} tool</span>
+                        <span>{usd(row.cost_usd)}</span>
+                        <span className="ml-auto truncate text-slate-400">{row.trace_id.slice(6, 14)}</span>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -146,7 +197,7 @@ function TraceDetail({ traceId }: { traceId: string }) {
   const chosen = spans.find((s) => s.id === selected);
   const thisAttempt = result?.review?.attempts.find((a) => a.trace_id === traceId);
   // A rejected first attempt shows its own answer; the final one shows the returned answer.
-  const answer = thisAttempt ? thisAttempt.answer : result?.answer;
+  const answer = thisAttempt ? thisAttempt.answer : (result?.answer ?? result?.withheld_answer);
   const isFinal = !result?.review || result.trace_id === traceId;
   const { _event, ...chosenAttributes } = chosen?.attributes ?? {};
   void _event;
@@ -181,7 +232,21 @@ function TraceDetail({ traceId }: { traceId: string }) {
                 Held for review: the judge rejected this answer after the retry, so the user was not given it as correct.
               </div>
             )}
-            <div className="text-xs text-slate-500"><span className="font-medium">Question:</span> {thisAttempt?.question ?? result.question ?? "(not recorded)"}</div>
+            {/* Always the user's question: a retry's prompt is that question plus the
+                judge's feedback, shown on its own below so it does not read as a new question. */}
+            <div className="text-xs text-slate-500"><span className="font-medium">Question:</span> {result.question ?? "(not recorded)"}</div>
+            {thisAttempt && thisAttempt.attempt > 1 && result.review?.attempts[thisAttempt.attempt - 2]?.feedback && (
+              <div className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
+                <span className="font-medium">Attempt {thisAttempt.attempt}, retried with the judge's feedback:</span>{" "}
+                <span className="whitespace-pre-wrap">{result.review.attempts[thisAttempt.attempt - 2].feedback}</span>
+              </div>
+            )}
+            {result.session?.standalone_question && (
+              <div className="text-xs text-slate-500">
+                <span className="font-medium">Understood as:</span> {result.session.standalone_question}
+                <span className="text-slate-400"> (question {result.session.turn} of a conversation{result.session.cleared ? ", after a reset" : ""})</span>
+              </div>
+            )}
             {(!isFinal || result.status !== "completed") && (
               <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">What the model answered (not returned to the user as correct)</div>
             )}

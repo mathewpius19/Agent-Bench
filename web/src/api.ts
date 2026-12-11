@@ -1,4 +1,4 @@
-import type { ReviewAttempt, TaskResponse, TraceEvent } from "./types";
+import type { ReviewAttempt, SessionTurn, TaskResponse, TraceEvent } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -42,11 +42,15 @@ export interface TaskRequest {
   fixture: string;
   allow_tools: boolean;
   judge: boolean;
+  session_id?: string;
 }
 
 export interface StreamHandlers {
   onEvent: (event: TraceEvent) => void;
   onReview: (attempt: ReviewAttempt) => void;
+  onSession?: (session: SessionTurn) => void;
+  /** A reset phrase on its own: the conversation was cleared and nothing ran. */
+  onCleared?: (detail: string) => void;
   onResult: (task: TaskResponse) => void;
   onError: (message: string) => void;
 }
@@ -80,6 +84,8 @@ export async function streamTask(body: TaskRequest, handlers: StreamHandlers, si
       const parsed = JSON.parse(data);
       if (kind === "trace") handlers.onEvent(parsed);
       else if (kind === "review") handlers.onReview(parsed);
+      else if (kind === "session") handlers.onSession?.(parsed);
+      else if (kind === "cleared") handlers.onCleared?.(parsed.detail);
       else if (kind === "result") handlers.onResult(parsed);
       else if (kind === "error") handlers.onError(parsed.detail ?? "stream error");
     }

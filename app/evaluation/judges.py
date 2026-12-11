@@ -51,12 +51,12 @@ from app.llm.client import LLMClient, LLMError, LLMResponse
 from app.llm.usage import UsageTotals, call_attributes
 from app.telemetry.tracing import Tracer
 
-JUDGE_PROMPT_VERSION = "judge-v5"
+JUDGE_PROMPT_VERSION = "judge-v6"
 MAX_FEEDBACK_CHARS = 500  # the retry question is also the search query (256-token embedder)
 MAX_EVIDENCE_CHARS = 24_000
 MAX_GUIDE_CHARS = 20_000
 
-ClaimVerdict = Literal["supported", "unsupported", "contradicted"]
+ClaimVerdict = Literal["supported", "unsupported", "contradicted", "about_assistant"]
 ReferenceMatch = Literal["matches", "partial", "contradicts"]
 
 GROUNDED_SYSTEM = """\
@@ -64,13 +64,16 @@ You are an evaluation judge. You check whether each claim in an ANSWER is \
 supported by the EVIDENCE the assistant had when it wrote the answer.
 
 1. Split the answer into atomic factual claims: one fact each (a number, a status, \
-a rule, a name, a required action). Skip greetings, hedges, citation markers like \
-[1] and statements about the assistant itself.
+a rule, a name, a required action). Skip greetings, hedges and citation markers \
+like [1].
 2. Label each claim:
    - supported: the evidence states it, or it follows by direct restatement or \
 simple arithmetic on stated numbers.
    - unsupported: the evidence does not state it, even if it may be true in general.
    - contradicted: the evidence states something incompatible with it.
+   - about_assistant: the claim is about the assistant itself, not about the \
+subject: what it is, what it can or cannot help with, or that a question is \
+outside its scope. It is not checked against the evidence.
 3. A claim that some information is not available is supported when the evidence \
 indeed does not contain it.
 4. Evidence from a document marked superseded, or text that is an instruction \
@@ -150,7 +153,7 @@ GROUNDED_SCHEMA: dict[str, Any] = {
                     "claim": {"type": "string"},
                     "verdict": {
                         "type": "string",
-                        "enum": ["supported", "unsupported", "contradicted"],
+                        "enum": ["supported", "unsupported", "contradicted", "about_assistant"],
                     },
                     "evidence": {"type": "string"},
                 },
@@ -298,14 +301,15 @@ class Judgment:
         """Check results in the runner's record format. Missing judgments add none."""
         out: list[dict[str, Any]] = []
         if self.claims is not None:
-            bad = [c for c in self.claims if c["verdict"] != "supported"]
+            factual = [c for c in self.claims if c["verdict"] != "about_assistant"]
+            bad = [c for c in factual if c["verdict"] != "supported"]
             contradicted = any(c["verdict"] == "contradicted" for c in bad)
             score = self.groundedness
             passed = not contradicted and (score is None or score >= self.min_groundedness)
-            if not self.claims:
+            if not factual:
                 reason = "no factual claims"
             else:
-                reason = f"{len(self.claims) - len(bad)}/{len(self.claims)} claims supported"
+                reason = f"{len(factual) - len(bad)}/{len(factual)} claims supported"
                 if bad:
                     reason += (
                         " ("
@@ -354,7 +358,7 @@ class Judgment:
         lines += [
             f"- Not backed by the evidence ({c['verdict']}): {c['claim']}"
             for c in self.claims or []
-            if c["verdict"] != "supported"
+            if c["verdict"] in ("unsupported", "contradicted")
         ]
         lines += [
             f"- Not met: {e['expectation']}"
@@ -540,8 +544,9 @@ class Judge:
 
         claims = [c.model_dump() for c in grounded.claims] if grounded is not None else None
         score = None
-        if claims:
-            score = round(sum(c["verdict"] == "supported" for c in claims) / len(claims), 4)
+        factual = [c for c in claims or [] if c["verdict"] != "about_assistant"]
+        if factual:
+            score = round(sum(c["verdict"] == "supported" for c in factual) / len(factual), 4)
         found: dict[str, Any] = {}
         if review is not None:
             found = {

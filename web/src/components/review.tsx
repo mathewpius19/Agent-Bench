@@ -13,12 +13,12 @@ export const CHECK_LABEL: Record<string, string> = {
   judge_reference: "matches the reference",
 };
 
-const VERDICT_TONE = { supported: "green", unsupported: "amber", contradicted: "red" } as const;
+const VERDICT_TONE = { supported: "green", unsupported: "amber", contradicted: "red", about_assistant: "slate" } as const;
 
 function ClaimRow({ claim }: { claim: Claim }) {
   return (
     <li className="flex gap-2.5">
-      <span className="mt-0.5 shrink-0"><Badge tone={VERDICT_TONE[claim.verdict]}>{claim.verdict}</Badge></span>
+      <span className="mt-0.5 shrink-0"><Badge tone={VERDICT_TONE[claim.verdict]}>{claim.verdict.replace("_", " ")}</Badge></span>
       <span className="min-w-0 text-sm">
         {claim.claim}
         {claim.evidence && <span className="mt-0.5 block truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={claim.evidence}>{claim.evidence}</span>}
@@ -70,7 +70,7 @@ export function AttemptReview({ attempt, last, open: initiallyOpen, here = false
           {j?.claims && j.claims.length > 0 && (
             <div>
               <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                Claims vs evidence ({j.claims.filter((c) => c.verdict === "supported").length}/{j.claims.length} backed)
+                Claims vs evidence ({j.claims.filter((c) => c.verdict === "supported").length}/{j.claims.filter((c) => c.verdict !== "about_assistant").length} backed)
               </div>
               <ul className="space-y-2">{j.claims.map((c, i) => <ClaimRow key={i} claim={c} />)}</ul>
             </div>
@@ -147,7 +147,7 @@ export function JudgeReasons({ attempt }: { attempt: ReviewAttempt }) {
   const j = attempt.judgment;
   const failed = attempt.checks.filter((c) => !c.passed);
   const unmet = (j?.expectations ?? []).filter((e) => e.result === "not_met");
-  const unbacked = (j?.claims ?? []).filter((c) => c.verdict !== "supported");
+  const unbacked = (j?.claims ?? []).filter((c) => c.verdict === "unsupported" || c.verdict === "contradicted");
   if (attempt.passed !== false) {
     return (
       <div className="text-xs text-emerald-700 dark:text-emerald-400">

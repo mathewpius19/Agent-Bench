@@ -87,6 +87,15 @@ def one(check: dict[str, Any], s: EvalSubject | None = None) -> CheckResult:
         ("(2,750.00) and (310) and ($5)", ["-2750.00", "-310", "-5"]),
         ("exceptions: (1) a stale check, (2) a duplicate", []),
         ("May 2026 total 5", ["2026", "5"]),
+        (
+            "To reconcile: 1. Compare the GL balance. 2. Identify outstanding checks. "
+            "3. Adjust both balances. 4. Escalate any difference.",
+            [],
+        ),
+        ("1. Compare the balances. 2. Escalate a $310.00 difference.", ["310.00"]),
+        ("Threshold: 60. Items older than that are stale.", ["60"]),
+        ("The difference was 310. The account is not reconciled.", ["310"]),
+        ("Steps: 1. Compare. 3. Escalate.", ["3"]),
     ],
 )
 def test_extract_amounts(text: str, expected: list[str]) -> None:
@@ -265,6 +274,20 @@ def test_numbers_traceable_catches_an_invented_amount() -> None:
     result = one({"rule": "numbers_traceable"}, subject(answer=answer))
     assert result.passed is False
     assert "35" in result.reason
+
+
+def test_a_year_traces_to_a_period_in_the_evidence_but_a_wrong_year_does_not() -> None:
+    evidence = ('Tool result: {"period": "2026-11", "as_of": "2026-12-31"}',)
+
+    def check(answer: str) -> Any:
+        s = subject(
+            answer=answer, evidence_texts=evidence, tool_outputs=(), question="Anything else?"
+        )
+        return one({"rule": "numbers_traceable"}, s)
+
+    assert check("As of December 31, 2026, see November 2026.").passed is True
+    wrong = check("In November 2025 the account was reconciled.")
+    assert wrong.passed is False and "2025" in wrong.reason
 
 
 def test_numbers_traceable_uses_evidence_text_and_sign_insensitive_match() -> None:

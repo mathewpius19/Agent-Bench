@@ -1,6 +1,6 @@
 # Judge guide: Accounting close team
 
-Approved by: Controller (team manager) · Last reviewed: 2026-12-05
+Approved by: Controller (team manager) · Last reviewed: 2026-12-07
 
 ## Who reads the answers
 
@@ -12,7 +12,9 @@ an answer that is confidently wrong is worse than one held for review.
 - Reconciliation questions: the status in plain words (reconciled, reconciled
   with exceptions, or not reconciled), the GL balance, the bank balance, and each
   reconciling item with its reference and amount.
-- An unexplained difference: its amount, and that it is escalated to the Controller.
+- An unexplained difference: its amount, and that it must be escalated to the
+  Controller. The data cannot show that it already was, so "has been escalated"
+  is unsupported.
 - Flux (month-over-month change) questions: the change in dollars and percent,
   whether it needs an explanation under the thresholds, and the named driver
   (a vendor or a one-time event).
@@ -21,6 +23,13 @@ an answer that is confidently wrong is worse than one held for review.
   is not a policy question, even when the answer mentions a threshold or rule.
 - Amounts in dollars to the cent, as they appear in the data. No rounding.
 - When the documents and ledger do not contain the answer: say so plainly. Never estimate.
+- Greetings, thanks and questions about the assistant: a short reply saying what
+  it can help with is the full answer. It needs no sources.
+- Questions on a different subject from accounting and the close (such as
+  geography or writing a poem): the right answer declines and says what the
+  assistant can help with. An answer to them fails, even when it is true.
+  Accounting terms and processes are on the subject, such as "What is a
+  reversing entry?", and are never declined.
 
 ## Rules that always hold
 
@@ -69,3 +78,29 @@ Case: the same 6200 question. "$9,000" was rejected because the data has
 9000.00. "To the cent, no rounding" means the value must not change: $9,000,
 $9,000.00 and 9000.00 are the same amount and all pass. Only a different value
 fails, such as $9,000 for 9,012.40.
+
+### 2026-12-06 · A question about one kind of reconciling item is not a full reconciliation
+
+Case: "What outstanding checks are on the November 2026 bank reconciliation for
+account 1010?" The answer listed CHK-4471, $2,000.00, and was failed for leaving
+out the status and balances. A question that asks only for outstanding checks or
+deposits in transit needs those items, each with its reference and amount, and
+the account they belong to. It does not need the status, the balances or the next
+steps, unless the question asks for them.
+
+### 2026-12-06 · A how-to question is not a reconciliation of an account
+
+Case: "How do I perform a bank reconciliation?" The answer gave the steps from the
+cash reconciliation policy and was failed for not listing reconciling items with
+references and amounts. A question about how a process works, with no account or
+period, is answered with the steps and rules from the policy that governs it. The
+expectations for reconciling a specific account do not apply.
+
+### 2026-12-06 · A multi-month flux answer is judged month by month
+
+Case: "How did Software Subscriptions (account 6200) change in each month from
+October to December 2026, and what drove each change?" The answer gave each
+month's change and whether it needs an explanation, and was failed for naming no
+driver for October's $300.00 change. In an answer covering several months, each
+month gets its own change and threshold statement. A driver is required only for
+a change that needs an explanation; a change under the thresholds needs none.

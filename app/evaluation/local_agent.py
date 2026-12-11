@@ -14,7 +14,7 @@ from app.api.dependencies import _build_llm_client, _embedder, _load_retriever
 from app.core.config import Settings
 from app.evaluation.review import AgentRun
 from app.llm.client import LLMClient
-from app.llm.prompts import ANSWER_PROMPT_VERSION, TOOL_PROMPT_VERSION
+from app.llm.prompts import ANSWER_PROMPT_VERSION, REWRITE_PROMPT_VERSION, TOOL_PROMPT_VERSION
 from app.rag.corpus import corpus_paths
 from app.telemetry.persistence import TraceStore
 
@@ -42,6 +42,7 @@ class BaselineAgent:
             "provider": self.settings.llm_provider,
             "model": self.llm.model,
             "prompt_version": ANSWER_PROMPT_VERSION,
+            "rewrite_prompt_version": REWRITE_PROMPT_VERSION,
             "top_k": self.settings.retrieval_top_k,
         }
 
@@ -53,7 +54,14 @@ class BaselineAgent:
             self._retrievers[corpus] = _load_retriever(str(paths.index), generation, embedder)
         return self._retrievers[corpus]
 
-    async def run(self, question: str, corpus: str, fixture: str = "baseline") -> AgentRun:
+    async def run(
+        self,
+        question: str,
+        corpus: str,
+        fixture: str = "baseline",
+        conversation: list[dict[str, Any]] | None = None,
+        carried: list[dict[str, Any]] | None = None,
+    ) -> AgentRun:
         paths = corpus_paths(self.settings.corpora_dir, corpus)
         task = await run_baseline_task(
             question,
@@ -64,6 +72,7 @@ class BaselineAgent:
             docs_dir=str(paths.docs),
             corpus=corpus,
             trace_store=self.traces,
+            conversation=conversation,
         )
         return AgentRun(task, self.traces.load(task.trace_id))
 
@@ -81,7 +90,14 @@ class GraphAgent(BaselineAgent):
             "tool_prompt_version": TOOL_PROMPT_VERSION,
         }
 
-    async def run(self, question: str, corpus: str, fixture: str = "baseline") -> AgentRun:
+    async def run(
+        self,
+        question: str,
+        corpus: str,
+        fixture: str = "baseline",
+        conversation: list[dict[str, Any]] | None = None,
+        carried: list[dict[str, Any]] | None = None,
+    ) -> AgentRun:
         paths = corpus_paths(self.settings.corpora_dir, corpus)
         task = await run_graph_task(
             question,
@@ -96,6 +112,8 @@ class GraphAgent(BaselineAgent):
             fixture=fixture,
             ledger_path=self.settings.ledger_db,
             trace_store=self.traces,
+            conversation=conversation,
+            carried=carried,
         )
         return AgentRun(task, self.traces.load(task.trace_id))
 

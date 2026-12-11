@@ -20,6 +20,8 @@ export interface ToolCallRecord {
   output: Record<string, unknown> | null;
   error: string | null;
   duration_ms: number;
+  /** Set when the output was carried from an earlier question in the conversation. */
+  from_turn?: number | null;
 }
 
 export interface TaskResponse {
@@ -28,6 +30,8 @@ export interface TaskResponse {
   status: TaskStatus;
   answer: string | null;
   insufficient_evidence: boolean | null;
+  /** The verifier rejected this draft: shown for review, never as correct. */
+  withheld_answer?: string | null;
   citations: { document_id: string; chunk_id: string; source: string }[];
   tools_used: string[];
   tool_calls: ToolCallRecord[];
@@ -47,11 +51,24 @@ export interface TaskResponse {
   repairs: number | null;
   review?: Review | null;
   question?: string | null;
+  session?: SessionTurn | null;
+}
+
+/** A question's place in a conversation (app/api/schemas.py SessionTurn). */
+export interface SessionTurn {
+  session_id: string;
+  turn: number;
+  max_turns: number;
+  /** The follow-up rewritten with the conversation's context; null: run as typed. */
+  standalone_question: string | null;
+  rewrite_cost_usd: number | null;
+  /** The message started with a reset phrase: earlier questions were forgotten. */
+  cleared: boolean;
 }
 
 export interface Claim {
   claim: string;
-  verdict: "supported" | "unsupported" | "contradicted";
+  verdict: "supported" | "unsupported" | "contradicted" | "about_assistant";
   evidence: string;
 }
 
@@ -127,6 +144,16 @@ export interface TraceSummary {
   cost_usd: number | null;
   events: number;
   judge?: string | null;
+  // From the saved result, when there is one (not for eval or older traces):
+  question?: string;
+  /** The final attempt's trace: a judge retry shares it with its first attempt. */
+  task_trace_id?: string;
+  final_status?: TaskStatus;
+  attempt?: number | null;
+  attempts?: number;
+  session_id?: string | null;
+  turn?: number | null;
+  cleared?: boolean;
 }
 
 export interface Corpus {

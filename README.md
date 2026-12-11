@@ -56,7 +56,8 @@ flowchart TD
     MCP[MCP] --> REG
 ```
 
-How a question is answered:
+How a question is answered (within a conversation of up to 5 questions, a
+follow-up is first rewritten into a standalone question using the earlier turns):
 
 1. **Retrieve.** The question is matched against the corpus index, and the top
    passages become evidence with citation IDs.

@@ -8,7 +8,9 @@ Each visit makes at most one model call and one tool call. The supervisor stops
 the loop when the node sets tools_done, or at max_tool_calls, or at max_steps.
 """
 
+import calendar
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -121,7 +123,12 @@ def make_tools_node(deps: NodeDeps) -> NodeFn:
         if deps.tools is None:
             return {"tools_done": True}
         tool_calls = state.get("tool_calls", [])
-        evidence = state.get("evidence", [])
+        # Tool results carried from earlier questions are left out: the planner saw
+        # "1010, October" and skipped the call a payroll question needed. It decides
+        # from the documents and this question's calls; the answer still sees both.
+        evidence = [
+            e for e in state.get("evidence", []) if not e["chunk_id"].startswith("question-")
+        ]
         messages = build_tool_messages(
             state["question"],
             evidence,
@@ -156,6 +163,22 @@ def make_tools_node(deps: NodeDeps) -> NodeFn:
                 and previous["tool"] == decision.tool
                 and previous["arguments"] == decision.arguments
             ):
+                return {"tools_done": True}
+        # A period must come from the question ("November 2026" or "2026-11"). With
+        # none named, the model invents one ("2023-10"): end the loop instead.
+        period = str(decision.arguments.get("period") or "")
+        if period:
+            year, _, month = period.partition("-")
+            name = (
+                calendar.month_name[int(month)] if month.isdigit() and 1 <= int(month) <= 12 else ""
+            )
+            asked = state["question"]
+            named = period in asked or (
+                bool(name)
+                and re.search(rf"\b{year}\b", asked) is not None
+                and re.search(rf"\b(?:{name}|{name[:3]})\b", asked, re.IGNORECASE) is not None
+            )
+            if not named:
                 return {"tools_done": True}
         # run the tool. (execute never raises so no try here)
         with deps.tracer.span(

@@ -83,7 +83,7 @@ def span_summary(judgment: Judgment) -> dict[str, Any]:
         "outcome": outcome,
         "passed": judgment.passed,
         "groundedness": judgment.groundedness,
-        "claims_total": len(claims),
+        "claims_total": sum(c["verdict"] != "about_assistant" for c in claims),
         "claims_supported": sum(c["verdict"] == "supported" for c in claims),
         "expectations_total": len(expectations),
         "expectations_unmet": sum(e["result"] == "not_met" for e in expectations),

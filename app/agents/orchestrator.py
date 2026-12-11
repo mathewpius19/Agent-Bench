@@ -23,6 +23,7 @@ from typing import Any
 from langgraph.errors import GraphRecursionError
 
 from app.agents.common import EvidenceSearcher
+from app.agents.conversation import carried_evidence
 from app.agents.deps import NodeDeps
 from app.agents.graph import GraphNodes, NodeFn, build_graph, recursion_limit
 from app.agents.state import AgentState
@@ -123,7 +124,11 @@ async def run_graph_task(
     trace_store: TraceStore | None = None,
     listener: EventListener | None = None,
     node_builder: NodeBuilder | None = None,
+    conversation: list[dict[str, Any]] | None = None,
+    carried: list[dict[str, Any]] | None = None,
 ) -> TaskResponse:
+    """`conversation`: earlier turns as answer context. `carried`: earlier tool calls
+    (with from_turn), added as evidence the answer may cite."""
     task_id, trace_id = new_id("task"), new_id("trace")
     tracer = Tracer(task_id, trace_id, listener=listener)
     tracer.record("task_started", question_chars=len(question), corpus=corpus)
@@ -145,6 +150,8 @@ async def run_graph_task(
         "allow_tools": allow_tools,
         "max_steps": max_steps,
         "max_tool_calls": max_tool_calls,
+        "conversation": conversation or [],
+        "evidence": [carried_evidence(call) for call in carried or []],
     }
 
     final: dict[str, Any] = {}
@@ -198,8 +205,24 @@ async def run_graph_task(
         answer=released["answer"] if released else None,
         insufficient_evidence=released["insufficient_evidence"] if released else None,
         citations=citations,
+        withheld_answer=draft["answer"] if draft and not released else None,
         tools_used=tools_used,
-        tool_calls=[ToolCallRecord(**call) for call in final.get("tool_calls", [])],
+        # A carried call this question ran again (same tool and arguments) is listed
+        # once, as this question's call.
+        tool_calls=[
+            ToolCallRecord(**call)
+            for call in [
+                *(
+                    c
+                    for c in carried or []
+                    if not any(
+                        (c["tool"], c.get("arguments")) == (n.get("tool"), n.get("arguments"))
+                        for n in final.get("tool_calls", [])
+                    )
+                ),
+                *final.get("tool_calls", []),
+            ]
+        ],
         verification=Verification(passed=status == "completed", reasons=reasons),
         usage=Usage(
             model=llm.model if usage.calls else None,

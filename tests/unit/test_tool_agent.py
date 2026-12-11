@@ -182,6 +182,24 @@ async def test_the_prompt_lists_tools_evidence_and_previous_calls() -> None:
     assert llm.schemas[0]["required"] == ["action", "tool", "arguments_json", "reason"]
 
 
+async def test_tool_results_from_earlier_questions_are_not_shown_to_the_planner() -> None:
+    from app.agents.conversation import carried_evidence
+
+    earlier = carried_evidence(
+        {
+            "tool": "reconcile_cash_account",
+            "arguments": {"account": "1010"},
+            "output": {},
+            "from_turn": 1,
+        }
+    )
+    llm = ScriptedLLM(decision("finish"))
+    await make_tools_node(deps(llm))(state(evidence=[RUNBOOK, earlier]))
+
+    payload = json.loads(llm.sent[0][1]["content"])
+    assert [e["source"] for e in payload["evidence"]] == ["orders-triage-runbook.md"]
+
+
 async def test_tool_numbering_continues_from_earlier_calls() -> None:
     previous = {
         "tool": "get_service_config",
@@ -292,3 +310,23 @@ async def test_model_and_tool_calls_are_traced_and_usage_counted() -> None:
     assert tool.attributes["arguments"] == {"service": "payments"}
     assert tool.attributes["tool_status"] == "ok"
     assert d.usage.calls == 1
+
+
+@pytest.mark.parametrize(
+    "question,runs",
+    [
+        ("What else should I know about account 1010?", False),  # no period: not invented
+        ("Is account 1010 reconciled for November 2025?", False),  # a different year
+        ("Is account 1010 reconciled for November 2026?", True),
+        ("Is account 1010 reconciled for Nov 2026?", True),
+        ("Reconcile 1010 for 2026-11.", True),
+    ],
+)
+async def test_a_period_must_be_named_in_the_question(question: str, runs: bool) -> None:
+    args = {"account": "1010", "period": "2026-11"}
+    llm = ScriptedLLM(decision("call_tool", "reconcile_cash_account", args))
+    update = await make_tools_node(deps(llm, allowed={"reconcile_cash_account"}))(
+        state(question=question)
+    )
+    assert ("tool_calls" in update) is runs
+    assert update.get("tools_done", False) is not runs

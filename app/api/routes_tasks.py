@@ -4,6 +4,8 @@ POST /v1/tasks waits for the result. POST /v1/tasks/stream runs the same task an
 sends its trace events as server-sent events while it runs, then the result.
 With judge=true the answer goes through the judge gate (app/evaluation/review.py)
 before it is returned: the same loop the eval runs use.
+With a session_id, a follow-up is first rewritten into a standalone question using
+the conversation's earlier turns; the task then runs on that question unchanged.
 No authentication on /v1/tasks: bind to loopback locally and use Cloud Run IAM
 when hosted. The stream exposes trace events, so it is admin-only like traces.
 """
@@ -11,14 +13,18 @@ when hosted. The stream exposes trace events, so it is admin-only like traces.
 import asyncio
 import json
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Coroutine
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from app.agents import conversation as conv
 from app.agents.baseline import run_baseline_task
 from app.agents.common import EvidenceSearcher
+from app.agents.conversation import ConversationStore, Turn, split_reset
 from app.agents.orchestrator import run_graph_task
 from app.api.dependencies import (
     JudgeFactory,
@@ -31,7 +37,7 @@ from app.api.dependencies import (
 )
 from app.api.results import ResultStore, get_result_store
 from app.api.routes_traces import get_trace_store
-from app.api.schemas import Review, ReviewAttempt, TaskRequest, TaskResponse
+from app.api.schemas import Review, ReviewAttempt, SessionTurn, TaskRequest, TaskResponse
 from app.api.security import require_admin
 from app.core.config import Settings
 from app.evaluation.judges import Judge
@@ -65,6 +71,42 @@ class TaskStore:
 TASKS = TaskStore()
 
 
+def get_conversation_store(settings: Settings = Depends(get_settings)) -> ConversationStore:
+    return ConversationStore(Path(settings.traces_dir).parent / "sessions")
+
+
+@dataclass
+class Conversation:
+    """One request's place in its conversation."""
+
+    turns: list[Turn]  # earlier turns, after any reset
+    message: str  # the question as typed, without a leading reset phrase
+    cleared: bool  # the message started with a reset phrase
+
+
+def _open_conversation(
+    payload: TaskRequest, settings: Settings, store: ConversationStore
+) -> Conversation | None:
+    """Load the conversation, clearing it first on a reset phrase. 409 once it has
+    its maximum questions (a reset is always allowed)."""
+    if payload.session_id is None:
+        return None
+    cleared, message = split_reset(payload.question)
+    if cleared:
+        store.clear(payload.corpus, payload.session_id)
+    turns = store.load(payload.corpus, payload.session_id)
+    if len(turns) >= settings.session_max_questions:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This conversation has reached its {settings.session_max_questions} "
+            'questions. Start a new conversation, or begin your message with "start over".',
+        )
+    return Conversation(turns, message, cleared)
+
+
+CLEARED = "Conversation cleared. Ask your next question."
+
+
 class RecordingSearcher:
     """Passes searches through and keeps the text of every passage returned, so the
     judge checks the answer against exactly the evidence the agent saw."""
@@ -88,8 +130,10 @@ async def _run_agent(
     settings: Settings,
     traces: TraceStore,
     listener: EventListener | None,
+    turns: list[Turn] | None = None,
 ) -> TaskResponse:
     docs_dir = str(resolve_corpus(settings, payload.corpus).docs)
+    context = conv.context(turns) if turns else None
     if (payload.agent or settings.task_agent) == "graph":
         return await run_graph_task(
             question,
@@ -107,6 +151,8 @@ async def _run_agent(
             ledger_path=settings.ledger_db,
             trace_store=traces,
             listener=listener,
+            conversation=context,
+            carried=conv.carried_calls(turns) if turns else None,
         )
     return await run_baseline_task(
         question,
@@ -118,6 +164,7 @@ async def _run_agent(
         corpus=payload.corpus,
         trace_store=traces,
         listener=listener,
+        conversation=context,
     )
 
 
@@ -131,19 +178,40 @@ async def _execute(
     judge: Judge | None = None,
     results: ResultStore | None = None,
     on_review: Callable[[ReviewAttempt], None] | None = None,
+    chat: Conversation | None = None,
+    store: ConversationStore | None = None,
+    on_session: Callable[[SessionTurn], None] | None = None,
 ) -> TaskResponse:
+    question, session, turns = payload.question, None, []
+    if chat is not None and payload.session_id is not None:
+        turns = chat.turns
+        standalone, cost = await conv.rewrite(chat.message, turns, llm)
+        question = standalone or chat.message
+        session = SessionTurn(
+            session_id=payload.session_id,
+            turn=len(turns) + 1,
+            max_turns=settings.session_max_questions,
+            standalone_question=standalone,
+            rewrite_cost_usd=cost,
+            cleared=chat.cleared,
+        )
+        if on_session:
+            on_session(session)
+
+    def keep(task: TaskResponse) -> Coroutine[Any, Any, TaskResponse]:
+        typed = chat.message if chat is not None else payload.question
+        return _keep(task, payload, session, typed, question, turns, store, results)
+
     if judge is None:
         task = await _run_agent(
-            payload.question, payload, retriever, llm, settings, traces, listener
+            question, payload, retriever, llm, settings, traces, listener, turns
         )
-        task = task.model_copy(update={"question": payload.question})
-        await _keep(task, results)
-        return task
+        return await keep(task)
 
     seen = RecordingSearcher(retriever)
 
     async def run_agent(question: str) -> AgentRun:
-        task = await _run_agent(question, payload, seen, llm, settings, traces, listener)
+        task = await _run_agent(question, payload, seen, llm, settings, traces, listener, turns)
         try:
             events = await asyncio.to_thread(traces.load, task.trace_id)
         except (FileNotFoundError, ValueError):
@@ -151,9 +219,9 @@ async def _execute(
         return AgentRun(task, events)
 
     attempts = await answer_with_review(
-        payload.question,
+        question,
         run_agent,
-        lambda run: build_subject(run.task, run.events, seen.texts, "retrieved", payload.question),
+        lambda run: build_subject(run.task, run.events, seen.texts, "retrieved", question),
         judge,
         payload.corpus,
         traces=traces,
@@ -161,16 +229,29 @@ async def _execute(
         on_judged=(lambda a: on_review(_review_attempt(a))) if on_review else None,
     )
     task = _with_review(attempts, judge, payload.corpus)
-    task = task.model_copy(update={"question": payload.question})
-    await _keep(task, results)
-    return task
+    return await keep(task)
 
 
-async def _keep(task: TaskResponse, results: ResultStore | None) -> None:
-    """In memory for GET /v1/tasks/{id}; on disk so the Traces page can show it."""
+async def _keep(
+    task: TaskResponse,
+    payload: TaskRequest,
+    session: SessionTurn | None,
+    typed: str,
+    asked: str,
+    turns: list[Turn],
+    store: ConversationStore | None,
+    results: ResultStore | None,
+) -> TaskResponse:
+    """In memory for GET /v1/tasks/{id}; on disk so the Traces page can show it; and
+    as the conversation's next turn, accepted or held."""
+    task = task.model_copy(update={"question": payload.question, "session": session})
     TASKS.put(task)
     if results is not None:
         await asyncio.to_thread(results.save, task)
+    if session is not None and store is not None:
+        turn = conv.record(typed, asked, task)
+        await asyncio.to_thread(store.save, payload.corpus, session.session_id, [*turns, turn])
+    return task
 
 
 def _sum(values: list[float | None]) -> float | None:
@@ -186,7 +267,8 @@ def _review_attempt(attempt: Attempt) -> ReviewAttempt:
         trace_id=attempt.run.task.trace_id,
         question=attempt.question,
         status=attempt.run.task.status,
-        answer=attempt.run.task.answer,
+        # A draft the verifier rejected is shown for review too; status says it was withheld.
+        answer=attempt.run.task.answer or attempt.run.task.withheld_answer,
         passed=judgment.passed if judgment else None,
         checks=judgment.checks() if judgment else [],
         feedback=judgment.feedback() if judgment and attempt.rejected else "",
@@ -225,10 +307,22 @@ async def create_task(
     traces: TraceStore = Depends(get_trace_store),
     judges: JudgeFactory = Depends(get_judge_factory),
     results: ResultStore = Depends(get_result_store),
+    store: ConversationStore = Depends(get_conversation_store),
 ) -> JSONResponse:
     judge = judges(payload.corpus) if payload.judge else None
+    chat = _open_conversation(payload, settings, store)
+    if chat is not None and chat.cleared and not chat.message:
+        return JSONResponse({"cleared": True, "session_id": payload.session_id, "detail": CLEARED})
     task = await _execute(
-        payload, retrievers(payload.corpus), llm, settings, traces, judge=judge, results=results
+        payload,
+        retrievers(payload.corpus),
+        llm,
+        settings,
+        traces,
+        judge=judge,
+        results=results,
+        chat=chat,
+        store=store,
     )
     return JSONResponse(status_code=HTTP_STATUS[task.status], content=task.model_dump())
 
@@ -246,12 +340,19 @@ async def stream_task(
     traces: TraceStore = Depends(get_trace_store),
     judges: JudgeFactory = Depends(get_judge_factory),
     results: ResultStore = Depends(get_result_store),
+    store: ConversationStore = Depends(get_conversation_store),
 ) -> StreamingResponse:
-    """Server-sent events: `trace` per trace event, `review` per judged attempt (with
-    the judge's reasons, as soon as it decides), then one `result` (or `error`)."""
-    # Unknown corpus or missing judge guide -> normal HTTP error, before streaming.
+    """Server-sent events: `session` (a conversation's rewritten question), `trace` per
+    trace event, `review` per judged attempt (with the judge's reasons, as soon as it
+    decides), then one `result` (or `error`)."""
+    # Unknown corpus, missing judge guide or a full conversation -> normal HTTP error,
+    # before streaming.
     retriever = retrievers(payload.corpus)
     judge = judges(payload.corpus) if payload.judge else None
+    chat = _open_conversation(payload, settings, store)
+    if chat is not None and chat.cleared and not chat.message:
+        cleared = _sse("cleared", {"session_id": payload.session_id, "detail": CLEARED})
+        return StreamingResponse(iter([cleared]), media_type="text/event-stream")
     queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
 
     async def work() -> TaskResponse:
@@ -266,6 +367,9 @@ async def stream_task(
                 judge,
                 results,
                 lambda attempt: queue.put_nowait(("review", attempt.model_dump())),
+                chat,
+                store,
+                lambda session: queue.put_nowait(("session", session.model_dump())),
             )
         finally:
             queue.put_nowait(None)

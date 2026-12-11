@@ -8,6 +8,11 @@ team's guide. A rejected answer is retried once with the judge's remarks; if the
 retry is rejected too, the run's status becomes needs_review. Every attempt is
 kept under `attempts`, so the first answer and the judge's remarks stay visible.
 
+Cases that share a `conversation` id run as one conversation, in file order, per
+repeat: each follow-up is rewritten with the earlier turns, sees them as context
+and gets their tool outputs as evidence (app/agents/conversation.py), exactly as
+in the task API. Conversations run in parallel; their turns never do.
+
 Output: <out_dir>/<run_id>/
   results.jsonl   one line per (case, repeat), sorted
   manifest.json   everything needed to reproduce or audit the run
@@ -23,6 +28,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from app.agents import conversation as conv
+from app.agents.conversation import Turn, split_reset
 from app.core.ids import new_id
 from app.evaluation.dataset import Dataset, PlannedCase
 from app.evaluation.judges import Judge
@@ -80,8 +87,33 @@ async def run_suite(
     started = now()
     gate = asyncio.Semaphore(config.concurrency)
 
-    async def one(index: int, item: PlannedCase, repeat: int) -> dict[str, Any]:
+    async def one(
+        index: int, item: PlannedCase, repeat: int, turns: list[Turn] | None = None
+    ) -> dict[str, Any]:
+        """One case. With `turns` (a conversation's earlier turns), the case is the
+        next turn: rewritten with them, and appended to them when it finishes."""
         corpus = item.case.corpus or config.corpus
+        message = question = item.case.question
+        run_kwargs: dict[str, Any] = {}
+        turn_fields: dict[str, Any] = {}
+        rewrite_cost: float | None = None
+        if turns is not None:
+            cleared, message = split_reset(item.case.question)
+            if cleared:
+                turns.clear()
+            standalone, rewrite_cost = await conv.rewrite(message, turns, getattr(agent, "llm"))
+            question = standalone or message
+            run_kwargs = {
+                "conversation": conv.context(turns) or None,
+                "carried": conv.carried_calls(turns) or None,
+            }
+            turn_fields = {
+                "conversation": item.case.conversation,
+                "turn": len(turns) + 1,
+                "standalone_question": standalone,
+                "cleared": cleared,
+                "rewrite_cost_usd": rewrite_cost,
+            }
         record: dict[str, Any] = {
             "run_id": run_id,
             "case_index": index,
@@ -93,6 +125,7 @@ async def run_suite(
             "question": item.case.question,
             "corpus": corpus,
             "fixture": item.case.fixture,
+            **turn_fields,
         }
 
         def checks_for(attempt: Attempt) -> list[dict[str, Any]]:
@@ -106,11 +139,12 @@ async def run_suite(
 
         try:
             attempts = await answer_with_review(
-                item.case.question,
-                lambda question: agent.run(question, corpus, item.case.fixture),
-                # Checks always see the original question, never the judge's remarks.
+                question,
+                lambda asked: agent.run(asked, corpus, item.case.fixture, **run_kwargs),
+                # Checks see the question the task ran on (a conversation turn's
+                # rewrite), never the judge's remarks.
                 lambda run: build_subject(
-                    run.task, run.events, config.chunk_texts, config.evidence, item.case.question
+                    run.task, run.events, config.chunk_texts, config.evidence, question
                 ),
                 judge,
                 corpus,
@@ -120,6 +154,16 @@ async def run_suite(
                 gate=gate,
             )
         except Exception as exc:  # noqa: BLE001 - one broken case must not stop the run
+            if turns is not None:
+                turns.append(
+                    {
+                        "question": message,
+                        "asked": question,
+                        "status": "failed",
+                        "answer": None,
+                        "tool_calls": [],
+                    }
+                )
             return {
                 **record,
                 "status": "runner_error",
@@ -130,6 +174,10 @@ async def run_suite(
         final = attempts[-1]
         task, judgment = final.run.task, final.judgment
         tasks = [a.run.task for a in attempts]
+        if turns is not None:
+            judged = task.model_copy(update={"status": final_status(attempts)})
+            turns.append(conv.record(message, question, judged))
+        cost = _total(t.usage.estimated_cost_usd for t in tasks)
         return {
             **record,
             **describe(final.subject),
@@ -145,7 +193,7 @@ async def run_suite(
             "latency_ms": _total(t.usage.latency_ms for t in tasks),
             "input_tokens": _total(t.usage.input_tokens for t in tasks),
             "output_tokens": _total(t.usage.output_tokens for t in tasks),
-            "cost_usd": _total(t.usage.estimated_cost_usd for t in tasks),
+            "cost_usd": cost + rewrite_cost if cost is not None and rewrite_cost else cost,
             "checks": checks_for(final),
             **({"judge": judgment.as_record()} if judgment is not None else {}),
             "attempts": [
@@ -169,12 +217,24 @@ async def run_suite(
             ],
         }
 
-    jobs = [
-        one(index, item, repeat)
-        for index, item in enumerate(planned)
-        for repeat in range(1, config.repeats + 1)
-    ]
-    records = sorted(await asyncio.gather(*jobs), key=lambda r: (r["case_index"], r["repeat"]))
+    singles: list[tuple[int, PlannedCase]] = []
+    conversations: dict[str, list[tuple[int, PlannedCase]]] = {}
+    for index, item in enumerate(planned):
+        if item.case.conversation:
+            conversations.setdefault(item.case.conversation, []).append((index, item))
+        else:
+            singles.append((index, item))
+
+    async def converse(items: list[tuple[int, PlannedCase]], repeat: int) -> list[dict[str, Any]]:
+        turns: list[Turn] = []
+        return [await one(index, item, repeat, turns) for index, item in items]
+
+    repeats = range(1, config.repeats + 1)
+    jobs = [one(index, item, repeat) for index, item in singles for repeat in repeats]
+    chats = [converse(items, repeat) for items in conversations.values() for repeat in repeats]
+    done = await asyncio.gather(asyncio.gather(*jobs), asyncio.gather(*chats))
+    flat = [*done[0], *(record for chat in done[1] for record in chat)]
+    records = sorted(flat, key=lambda r: (r["case_index"], r["repeat"]))
 
     directory = Path(out_dir) / run_id
     directory.mkdir(parents=True, exist_ok=False)

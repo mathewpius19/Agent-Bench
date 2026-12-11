@@ -62,8 +62,14 @@ def summarize(events: list[TraceEvent]) -> dict[str, Any]:
 async def list_traces(
     limit: int = Query(default=50, ge=1, le=200),
     store: TraceStore = Depends(get_trace_store),
+    results: ResultStore = Depends(get_result_store),
 ) -> list[dict[str, Any]]:
-    """Most recent traces first."""
+    """Most recent traces first.
+
+    A trace with a saved result also gets what groups it in the list: the question,
+    the final attempt's trace (judge retries share it) and, in a conversation, the
+    session and question number. Traces without one (evals, older runs) get none.
+    """
     if not store.directory.is_dir():
         return []
     files = [f for f in store.directory.glob("trace_*.jsonl") if TRACE_ID_PATTERN.fullmatch(f.stem)]
@@ -74,8 +80,27 @@ async def list_traces(
             events = store.load(file.stem)
         except (ValueError, OSError):  # a corrupt or vanished file must not break the list
             continue
-        if events:
-            rows.append(summarize(events))
+        if not events:
+            continue
+        row = summarize(events)
+        try:
+            task: TaskResponse | None = results.load(file.stem)
+        except (ValueError, OSError):  # none saved, or unreadable: list it on its own
+            task = None
+        if task is not None:
+            attempts = task.review.attempts if task.review else []
+            session = task.session
+            row |= {
+                "question": task.question,
+                "task_trace_id": task.trace_id,
+                "final_status": task.status,
+                "attempt": next((a.attempt for a in attempts if a.trace_id == file.stem), None),
+                "attempts": len(attempts) or 1,
+                "session_id": session.session_id if session else None,
+                "turn": session.turn if session else None,
+                "cleared": bool(session and session.cleared),
+            }
+        rows.append(row)
     return rows
 
 
