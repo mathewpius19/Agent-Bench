@@ -107,8 +107,9 @@ DEFAULT_TOOLS: tuple[ToolSpec, ...] = (
         "reconcile_cash_account",
         "Bank reconciliation for one cash account and period: the period-end GL (book) "
         "balance and bank statement balance, outstanding checks, deposits in transit, "
-        "unexplained difference, stale items and possible duplicate entries. Computed "
-        "from the ledger; read-only.",
+        "unexplained difference, stale items and possible duplicate entries. Cash "
+        "accounts: 1010 Cash - Operating, 1020 Cash - Payroll. Computed from the ledger; "
+        "read-only.",
         ReconcileInput,
         ReconcileOutput,
         lambda args, ctx: ledger.reconcile_cash(args, ctx.ledger_path),

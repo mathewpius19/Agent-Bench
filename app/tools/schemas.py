@@ -73,11 +73,17 @@ class CalculateOutput(BaseModel):
 
 
 def _account() -> Any:
-    return Field(pattern=r"^\d{4}$", description="4-digit GL account, e.g. 1010")
+    return Field(
+        pattern=r"^\d{4}$",
+        description="4-digit GL account number from the question or chart of accounts; never guess",
+    )
 
 
 def _period() -> Any:
-    return Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="Fiscal period, YYYY-MM")
+    return Field(
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+        description="Fiscal period YYYY-MM from the question; never guess",
+    )
 
 
 class ReconcileInput(StrictInput):
@@ -111,7 +117,7 @@ class ReconcileOutput(BaseModel):
     statement_available: bool
     gl_balance: str
     bank_balance: str | None = None
-    difference: str | None = None  # bank - GL
+    bank_minus_gl_before_items: str | None = None  # bank - GL, before reconciling items
     deposits_in_transit_total: str | None = None
     outstanding_checks_total: str | None = None
     bank_only_total: str | None = None

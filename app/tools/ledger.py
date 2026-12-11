@@ -227,7 +227,7 @@ def reconcile_cash(args: ReconcileInput, ledger_path: str | None) -> ReconcileOu
         status=status,
         statement_available=True,
         bank_balance=money(bank_cents),
-        difference=money(bank_cents - gl_cents),
+        bank_minus_gl_before_items=money(bank_cents - gl_cents),
         deposits_in_transit_total=money(dit),
         outstanding_checks_total=money(outstanding),
         bank_only_total=money(bank_only),

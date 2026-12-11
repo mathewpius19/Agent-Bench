@@ -53,7 +53,7 @@ def test_every_reconciliation_is_internally_consistent(db: str, account: str, pe
     )
     assert d(r.adjusted_book_balance) == d(r.gl_balance) + d(r.bank_only_total)
     assert d(r.unexplained_difference) == d(r.adjusted_bank_balance) - d(r.adjusted_book_balance)
-    assert d(r.difference) == d(r.bank_balance) - d(r.gl_balance)
+    assert d(r.bank_minus_gl_before_items) == d(r.bank_balance) - d(r.gl_balance)
 
 
 # --- reconciliation scenarios ------------------------------------------------------
@@ -63,7 +63,9 @@ def test_october_reconciles_with_two_items(db: str) -> None:
     r = rec(db, "1010", "2026-10")
     assert r.status == "reconciled"
     assert r.unexplained_difference == "0.00"
-    assert r.difference == "1250.00"  # 2,000.00 outstanding check - 750.00 in transit
+    assert (
+        r.bank_minus_gl_before_items == "1250.00"
+    )  # 2,000.00 outstanding check - 750.00 in transit
     assert [(i.type, i.ref, i.amount) for i in r.reconciling_items] == [
         ("outstanding_check", "CHK-4471", "2000.00"),
         ("deposit_in_transit", "DEP-10-0931", "750.00"),
@@ -99,7 +101,11 @@ def test_missing_statement_cannot_be_reconciled(db: str) -> None:
 
 def test_payroll_october_is_clean(db: str) -> None:
     r = rec(db, "1020", "2026-10")
-    assert (r.status, r.difference, r.reconciling_items) == ("reconciled", "0.00", [])
+    assert (r.status, r.bank_minus_gl_before_items, r.reconciling_items) == (
+        "reconciled",
+        "0.00",
+        [],
+    )
 
 
 @pytest.mark.parametrize(
