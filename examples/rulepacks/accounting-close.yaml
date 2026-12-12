@@ -2,7 +2,7 @@
 #   uv run python -m scripts.rulepack upload examples/rulepacks/accounting-close.yaml
 # or POST it to /v1/rulepacks with the X-Admin-Key header.
 pack_id: accounting-close
-version: 1
+version: 2
 domain: accounting
 description: Month-end close checks. Cash reconciliation, flux analysis and close policy.
 
@@ -18,6 +18,11 @@ category_defaults:
     - {rule: numbers_traceable}
     - {rule: tool_called, tool: reconcile_cash_account}
     - {rule: cites_source, source: "tool:reconcile_cash_account"}
+  # A ledger figure that either ledger tool can supply (e.g. a period-end GL balance).
+  ledger:
+    - {rule: status, equals: completed}
+    - {rule: abstains, expected: false}
+    - {rule: numbers_traceable}
   flux:
     - {rule: status, equals: completed}
     - {rule: abstains, expected: false}

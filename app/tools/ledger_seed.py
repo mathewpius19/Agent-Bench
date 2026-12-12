@@ -11,8 +11,8 @@ Designed scenarios, account 1010 Cash - Operating:
   2026-10  Reconciles. Check #4471 (2,000.00) outstanding; deposit 750.00 in transit.
   2026-11  Does NOT reconcile: a 310.00 bank charge is on the statement but missing
            from the bank activity file and the books. Unexplained difference -310.00.
-  2026-12  Reconciles arithmetically, with exceptions: ACH-12-0412 (4,180.00) was
-           posted twice in the GL; check #4471 is 64 days old (stale, policy > 60).
+  2026-12  Reconciles arithmetically, with one exception: check #4471 is 64 days
+           old (stale, policy > 60). Deposit 12,400.00 in transit.
 Account 1020 Cash - Payroll:
   2026-11  No bank statement received.
 P&L accounts (flux): software, travel, contractors and revenue for 2026-09..2026-12.
@@ -138,16 +138,10 @@ def _designed() -> list[Txn]:
             "2026-11-30",
             bank_file="2026-12",
         ),
-        # December: a deposit in transit at year end.
+        # December: a deposit in transit at year end, and a vendor payment that clears.
         Txn(
             "1010", "Customer deposit - Orbit Health", 1_240_000, "DEP-12-1188", "2026-12-31", None
         ),
-    ]
-
-
-def _duplicate_payment() -> tuple[Txn, str]:
-    """One payment, cleared once at the bank, posted twice in the GL."""
-    return (
         Txn(
             "1010",
             "ACH payment - Northwind Logistics",
@@ -156,8 +150,7 @@ def _duplicate_payment() -> tuple[Txn, str]:
             "2026-12-10",
             "2026-12-11",
         ),
-        "2026-12-10",
-    )
+    ]
 
 
 # (account, period) -> list of (description, amount in cents). Expense debits positive,
@@ -234,8 +227,6 @@ def build_ledger(path: str | Path) -> Path:
         txns += _routine(rng, "1010", period, 14)
         txns += _routine(rng, "1020", period, 6)
     txns += _designed()
-    duplicate, duplicate_date = _duplicate_payment()
-    txns.append(duplicate)
 
     gl_rows, bank_rows = [], []
     seq = {"je": 0, "bk": 0}
@@ -272,15 +263,6 @@ def build_ledger(path: str | Path) -> Path:
                     t.ref,
                 )
             )
-    # The duplicate: the same payment journaled a second time.
-    gl(
-        duplicate.account,
-        duplicate_date,
-        duplicate.description,
-        duplicate.amount_cents,
-        duplicate.ref,
-    )
-
     for account, by_period in _PNL.items():
         for period, lines in by_period.items():
             for i, (description, amount) in enumerate(lines):

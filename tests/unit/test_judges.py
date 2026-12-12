@@ -18,7 +18,7 @@ from app.evaluation.judges import (
 )
 from app.evaluation.metrics import compute, judge_passed, rules_passed, run_passed
 from app.evaluation.reporting import render_comparison, render_run
-from app.evaluation.review import AgentRun
+from app.evaluation.review import AgentRun, with_feedback
 from app.evaluation.rules import EvalSubject
 from app.evaluation.runner import RunConfig, load_results, run_suite
 from app.llm.client import LLMError, LLMResponse
@@ -370,3 +370,21 @@ async def test_judge_consistency_is_full_when_verdicts_agree(tmp_path: Path) -> 
     (tmp_path / "one").mkdir()
     _, _, single = await run_one(tmp_path / "one", Judge(llm, {"team-a": GUIDE}))
     assert compute(single).judge_consistency is None
+
+
+def test_retry_prompt_carries_the_rejected_answer_so_correct_figures_are_kept() -> None:
+    prompt = with_feedback(
+        "Is account 1010 reconciled for October 2026?",
+        "Reconciled. The bank balance was $1,202,167.18.",
+        "Add the GL balance as its own figure.",
+    )
+    assert prompt.startswith("Is account 1010 reconciled for October 2026?")
+    assert "The bank balance was $1,202,167.18." in prompt
+    assert "Add the GL balance as its own figure." in prompt
+    assert "Keep every correct statement and figure" in prompt
+
+
+def test_retry_prompt_without_an_answer_still_carries_the_remarks() -> None:
+    prompt = with_feedback("When is the period locked?", None, "Cite the close calendar.")
+    assert "The previous answer was" not in prompt
+    assert "Cite the close calendar." in prompt

@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
+from app.agents.common import RETRY_MARKER
 from app.api.schemas import TaskResponse, TaskStatus
 from app.evaluation.judges import Judge, Judgment
 from app.evaluation.rules import EvalSubject
@@ -54,12 +55,23 @@ class Attempt:
         return self.judgment is not None and self.judgment.passed is False
 
 
-def with_feedback(question: str, feedback: str) -> str:
-    """The retry prompt: the original question plus the judge's remarks."""
+def with_feedback(question: str, answer: str | None, feedback: str) -> str:
+    """The retry prompt: the original question, the rejected answer and the judge's remarks.
+
+    The rejected answer is included so the retry fixes it instead of starting over:
+    without it, the model followed the remarks and dropped figures the remarks
+    didn't mention (acc-012 lost the bank balance). Its numbers count as supplied
+    in the question, which is safe: a judged answer has already passed the verifier.
+    The remarks come before RETRY_MARKER and the rejected answer after it: a retry's
+    document search uses the question and remarks only (app/agents/retrieval.py).
+    """
+    previous = f"{RETRY_MARKER}{answer}" if answer else ""
     return (
-        f"{question}\n\nA reviewer rejected a previous answer to this question:\n"
-        f"{feedback}\nAnswer the question again, fixing these points. "
-        "Use only the documents and tools available to you."
+        f"{question}\n\nA reviewer rejected a previous answer to this question.\n\n"
+        f"The reviewer's remarks:\n{feedback}{previous}\n\n"
+        "Answer the question again. Keep every correct statement and figure from the "
+        "previous answer and fix the reviewer's points. Use only the documents and tools "
+        "available to you."
     )
 
 
@@ -147,5 +159,9 @@ async def answer_with_review(
     attempts = [await attempt(1, question)]
     first = attempts[0]
     if retry and first.rejected and first.judgment is not None:
-        attempts.append(await attempt(2, with_feedback(question, first.judgment.feedback())))
+        attempts.append(
+            await attempt(
+                2, with_feedback(question, first.run.task.answer, first.judgment.feedback())
+            )
+        )
     return attempts

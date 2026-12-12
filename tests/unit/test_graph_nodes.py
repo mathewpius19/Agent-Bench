@@ -14,6 +14,7 @@ from app.agents.retrieval import make_retrieve_node
 from app.agents.state import AgentState, Evidence
 from app.agents.synthesizer import NO_EVIDENCE_ANSWER, make_synthesize_node
 from app.agents.verifier import make_verify_node, verify_draft
+from app.evaluation.review import with_feedback
 from app.llm.client import LLMError, LLMResponse
 from app.telemetry.tracing import Tracer
 
@@ -44,9 +45,11 @@ HITS = [
 class FakeRetriever:
     def __init__(self, hits: list[dict[str, Any]] | None = None, error: bool = False) -> None:
         self.hits, self.error, self.calls = hits or [], error, 0
+        self.queries: list[str] = []
 
     def search(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
         self.calls += 1
+        self.queries.append(query)
         if self.error:
             raise RuntimeError(f"index offline while searching {query!r}")
         return self.hits[:top_k]
@@ -118,6 +121,26 @@ async def test_retrieve_converts_hits_and_traces_them() -> None:
     assert finished.attributes["sources"] == ["payments.md", "payments-legacy-runbook.md"]
     assert finished.attributes["scores"] == [0.5084, 0.4656]
     assert finished.attributes["top_k"] == 5
+
+
+async def test_a_judge_retry_searches_the_question_and_remarks_not_the_answer() -> None:
+    # The full retry prompt passed the embedding model's token limit and failed the
+    # retry ("retrieval failed: ValueError"). Without the remarks, the retry could not
+    # find the passage the judge asked for ("escalate to the Controller").
+    retriever = FakeRetriever(HITS)
+    asked = with_feedback(
+        "Is 1010 reconciled?", "A long rejected answer. " * 80, "Say to escalate."
+    )
+    await make_retrieve_node(deps(retriever))(state(question=asked))
+    [query] = retriever.queries
+    assert query.startswith("Is 1010 reconciled?") and query.endswith("Say to escalate.")
+    assert "rejected answer" not in query
+
+
+async def test_a_long_question_is_cut_before_it_is_searched() -> None:
+    retriever = FakeRetriever(HITS)
+    await make_retrieve_node(deps(retriever))(state(question="word " * 500))
+    assert len(retriever.queries[0].split()) == 120
 
 
 async def test_retrieve_with_no_hits_is_not_an_error() -> None:

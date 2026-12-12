@@ -111,7 +111,7 @@ def test_validation_error_is_a_value_error() -> None:
 @pytest.mark.parametrize(
     "text,expected",
     [
-        ("Thresholds are 10% and $5,000 (chunk-1).", "Thresholds are 10% and $5,000."),
+        ("Thresholds are 10% and $5,000 (chunk-1).", "Thresholds are 10% and $5,000.00."),
         ("Driven by DataCo [chunk-1, chunk-2]. Done.", "Driven by DataCo. Done."),
         ("It is reconciled (see chunk-2) today.", "It is reconciled today."),
         ("Per policy (source: chunk-1 and chunk-2).", "Per policy."),
@@ -123,3 +123,20 @@ def test_evidence_ids_are_removed_from_the_answer_text(text: str, expected: str)
         {"answer": text, "cited_chunk_ids": ["chunk-1"], "insufficient_evidence": False}
     )
     assert parse_grounded_answer(reply, {"chunk-1", "chunk-2"}).answer == expected
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("A deposit of $12,400 from Orbit.", "A deposit of $12,400.00 from Orbit."),
+        ("More than $5,000, and 10%.", "More than $5,000.00, and 10%."),
+        ("Over $500.", "Over $500.00."),
+        ("($310)", "($310.00)"),
+        ("$1,200,917.18 and $750", "$1,200,917.18 and $750.00"),
+        ("$5 million, $1.2 billion, $5k", "$5 million, $1.2 billion, $5k"),
+        ("12,400 dollars", "12,400 dollars"),
+    ],
+)
+def test_whole_dollar_amounts_are_written_to_the_cent(written: str, expected: str) -> None:
+    raw = json.dumps({"answer": written, "cited_chunk_ids": ["c1"], "insufficient_evidence": False})
+    assert parse_grounded_answer(raw, {"c1"}).answer == expected

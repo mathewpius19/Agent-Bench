@@ -269,6 +269,7 @@ def _review_attempt(attempt: Attempt) -> ReviewAttempt:
         status=attempt.run.task.status,
         # A draft the verifier rejected is shown for review too; status says it was withheld.
         answer=attempt.run.task.answer or attempt.run.task.withheld_answer,
+        citations=attempt.run.task.citations,
         passed=judgment.passed if judgment else None,
         checks=judgment.checks() if judgment else [],
         feedback=judgment.feedback() if judgment and attempt.rejected else "",

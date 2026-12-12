@@ -49,6 +49,9 @@ def parse_grounded_answer(raw_text: str, evidence_ids: set[str]) -> GroundedAnsw
     6. Drop duplicate IDs, keeping first-seen order.
     7. Remove evidence IDs written into the answer text, e.g. "(chunk-6)" or
        "[chunk-6, chunk-7]". Citations belong in cited_chunk_ids.
+    8. Write whole-dollar amounts to the cent: "$12,400" -> "$12,400.00". Team guides
+       ask for amounts to the cent, and the model drops ".00" at random. Only amounts
+       written with "$"; "$5 million", "$5k" and amounts with cents are left as they are.
     """
 
     if not isinstance(raw_text, str):
@@ -75,6 +78,12 @@ def parse_grounded_answer(raw_text: str, evidence_ids: set[str]) -> GroundedAnsw
             answer,
             flags=re.IGNORECASE,
         ).strip()
+        answer = re.sub(
+            r"\$(\d{1,3}(?:,\d{3})+|\d+)"
+            r"(?!\d|,\d|\.\d|[A-Za-z]|\s+(?i:thousand|million|billion|trillion)\b)",
+            r"$\1.00",
+            answer,
+        )
     if not isinstance(answer, str) or not answer:
         raise AnswerValidationError("'answer' must be a non-blank string")
     cited = value["cited_chunk_ids"]

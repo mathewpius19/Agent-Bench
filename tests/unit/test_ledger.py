@@ -82,14 +82,27 @@ def test_november_has_an_unexplained_difference(db: str) -> None:
     assert [i.ref for i in r.reconciling_items] == ["CHK-4471"]  # the deposit cleared
 
 
-def test_december_flags_the_stale_check_and_the_duplicate(db: str) -> None:
+def test_december_flags_only_the_stale_check(db: str) -> None:
     r = rec(db, "1010", "2026-12")
     assert r.status == "reconciled_with_exceptions"
     assert r.unexplained_difference == "0.00"
+    assert [(e.type, e.ref) for e in r.exceptions] == [("stale_item", "CHK-4471")]
+    assert r.exceptions[0].detail.startswith("outstanding 64 days")
+    assert {i.ref for i in r.reconciling_items} == {"CHK-4471", "DEP-12-1188"}
+
+
+def test_a_payment_posted_twice_is_flagged_as_a_possible_duplicate(db: str, tmp_path: Path) -> None:
+    copy = tmp_path / "ledger.sqlite"
+    with sqlite3.connect(db) as src, sqlite3.connect(copy) as dst:
+        src.backup(dst)
+    with sqlite3.connect(copy) as conn:
+        conn.execute(
+            "INSERT INTO gl_entries SELECT 'GL-99999', 'JE-99999', account, period, posted_on,"
+            " description, amount_cents, ref FROM gl_entries WHERE ref = 'ACH-12-0412'"
+        )
+    r = rec(str(copy), "1010", "2026-12")
     found = {(e.type, e.ref): e for e in r.exceptions}
-    assert found[("stale_item", "CHK-4471")].detail.startswith("outstanding 64 days")
     assert found[("possible_duplicate", "ACH-12-0412")].amount == "4180.00"
-    assert {i.ref for i in r.reconciling_items} == {"CHK-4471", "ACH-12-0412", "DEP-12-1188"}
 
 
 def test_missing_statement_cannot_be_reconciled(db: str) -> None:
@@ -164,6 +177,24 @@ def test_gl_entries_are_capped_and_ordered(db: str) -> None:
     assert out.returned == 5 and out.total_entries > 5
     dates = [e.posted_on for e in out.entries]
     assert dates == sorted(dates)
+
+
+@pytest.mark.parametrize("period", ["2026-10", "2026-11", "2026-12"])
+def test_gl_entries_give_the_same_cash_balance_as_the_reconciliation(db: str, period: str) -> None:
+    # A balance question routed to get_gl_entries still gets the right figure.
+    out = ledger.gl_entries(GLEntriesInput(account="1010", period=period, limit=1), db)
+    assert out.period_end_balance == rec(db, "1010", period).gl_balance
+    assert out.returned == 1 and out.total_entries > 1  # activity covers every entry
+    full = ledger.gl_entries(GLEntriesInput(account="1010", period=period, limit=50), db)
+    assert out.period_activity == str(sum(d(e.amount) for e in full.entries))
+
+
+def test_gl_entries_give_no_balance_without_an_opening_balance(db: str) -> None:
+    expense = ledger.gl_entries(GLEntriesInput(account="6200", period="2026-11"), db)
+    assert expense.period_end_balance is None
+    assert d(expense.period_activity) == sum(d(e.amount) for e in expense.entries)
+    before = ledger.gl_entries(GLEntriesInput(account="1010", period="2026-09"), db)
+    assert before.period_end_balance is None and before.total_entries == 0
 
 
 def test_database_is_opened_read_only(db: str) -> None:

@@ -125,8 +125,9 @@ DEFAULT_TOOLS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         "get_gl_entries",
-        "General-ledger entries posted to one account in one period (up to 50 rows). "
-        "Activity only, not balances: use reconcile_cash_account for a cash balance. Read-only.",
+        "General-ledger entries posted to one account in one period (up to 50 rows), the "
+        "period's net activity, and for a cash account its period-end GL balance. For a "
+        "bank reconciliation, use reconcile_cash_account. Read-only.",
         GLEntriesInput,
         GLEntriesOutput,
         lambda args, ctx: ledger.gl_entries(args, ctx.ledger_path),

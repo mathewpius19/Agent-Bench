@@ -307,13 +307,35 @@ def flux(args: FluxInput, ledger_path: str | None) -> FluxOutput:
 
 
 def gl_entries(args: GLEntriesInput, ledger_path: str | None) -> GLEntriesOutput:
-    """GL detail for one account and period, oldest first, capped at MAX_GL_ROWS."""
+    """GL detail for one account and period, oldest first, capped at MAX_GL_ROWS.
+
+    Also returns the period's net activity and, for an account with an opening balance,
+    its period-end GL balance (opening + every entry up to the period, as in
+    reconcile_cash). Asked for a balance, the model sometimes calls this tool instead of
+    reconcile_cash_account; the balance is then here too, so the answer is right either way.
+    """
     with closing(_connect(ledger_path)) as db:
         _account(db, args.account)
-        total = db.execute(
-            "SELECT COUNT(*) FROM gl_entries WHERE account = ? AND period = ?",
+        total, activity = db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(amount_cents), 0) FROM gl_entries"
+            " WHERE account = ? AND period = ?",
             (args.account, args.period),
-        ).fetchone()[0]
+        ).fetchone()
+        opening = db.execute(
+            "SELECT as_of, amount_cents FROM opening_balances WHERE account = ?",
+            (args.account,),
+        ).fetchone()
+        balance = None
+        # No balance before the opening date: the opening is not known for earlier periods.
+        if opening is not None and args.period >= opening["as_of"][:7]:
+            balance = (
+                opening["amount_cents"]
+                + db.execute(
+                    "SELECT COALESCE(SUM(amount_cents), 0) FROM gl_entries"
+                    " WHERE account = ? AND period <= ?",
+                    (args.account, args.period),
+                ).fetchone()[0]
+            )
         rows = db.execute(
             "SELECT * FROM gl_entries WHERE account = ? AND period = ? "
             "ORDER BY posted_on, entry_id LIMIT ?",
@@ -324,6 +346,8 @@ def gl_entries(args: GLEntriesInput, ledger_path: str | None) -> GLEntriesOutput
         period=args.period,
         total_entries=total,
         returned=len(rows),
+        period_activity=money(activity),
+        period_end_balance=money(balance) if balance is not None else None,
         entries=[
             GLEntry(
                 entry_id=r["entry_id"],

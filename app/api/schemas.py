@@ -86,6 +86,7 @@ class ReviewAttempt(BaseModel):
     question: str  # what the agent was asked; attempt 2 includes the judge's remarks
     status: TaskStatus  # the agent's own status for this attempt
     answer: str | None
+    citations: list[Citation] = []  # this attempt's sources, so a rejected one can be reviewed
     passed: bool | None  # None: not judged (no answer, or the judge failed)
     checks: list[dict[str, Any]] = []  # judge_grounded / judge_relevant / judge_guide
     feedback: str = ""  # what was sent to the next attempt

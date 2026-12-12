@@ -9,7 +9,9 @@ import time
 from typing import Any
 
 from app.agents.common import (
+    MAX_QUERY_WORDS,
     NO_EVIDENCE_ANSWER,
+    RETRY_MARKER,
     EvidenceSearcher,
     alias_evidence,
     display_source,
@@ -56,7 +58,9 @@ async def run_baseline_task(
     try:
         async with asyncio.timeout(timeout_seconds):
             with tracer.span("retrieval_started", "retrieval_finished", top_k=top_k) as found:
-                hits = await asyncio.to_thread(retriever.search, question, top_k)
+                # A judge retry searches the question and remarks (see RETRY_MARKER).
+                query = " ".join(question.split(RETRY_MARKER, 1)[0].split()[:MAX_QUERY_WORDS])
+                hits = await asyncio.to_thread(retriever.search, query, top_k)
                 found["chunk_ids"] = [str(hit["chunk_id"]) for hit in hits]
                 found["scores"] = [round(float(hit["score"]), 4) for hit in hits]
                 found["sources"] = [display_source(str(h["source"]), docs_dir) for h in hits]

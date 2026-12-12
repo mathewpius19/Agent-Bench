@@ -1,4 +1,4 @@
-import { Activity, MessageSquareText, MessagesSquare, RefreshCw } from "lucide-react";
+import { Activity, FileSearch, MessageSquareText, MessagesSquare, RefreshCw, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, getJSON, isUnauthorized } from "../api";
@@ -24,10 +24,24 @@ function TraceList({ rows, selected }: { rows: TraceSummary[]; selected?: string
     return <Empty icon={<Activity className="size-8" />} title="No traces yet">Every task run saves a trace. Run one from the Run tab.</Empty>;
   }
   // One tile per conversation (same session), or per question with its judge retries.
-  // Traces without a saved result (evals, older runs) stay one tile each.
+  // Traces without a saved result (evals, older runs) stay one tile each. A "start over"
+  // keeps the session id on the server, so each reset starts a new tile here.
+  const tileOf = new Map<string, string>();
+  const resets = new Map<string, { count: number; task: string }>();
+  for (const row of [...rows].sort((a, b) => a.started_at.localeCompare(b.started_at))) {
+    const task = row.task_trace_id ?? row.trace_id;
+    if (row.session_id == null) {
+      tileOf.set(row.trace_id, task);
+      continue;
+    }
+    const seen = resets.get(row.session_id) ?? { count: 0, task: "" };
+    const n = row.cleared && seen.task !== task ? seen.count + 1 : seen.count;
+    resets.set(row.session_id, { count: n, task });
+    tileOf.set(row.trace_id, `${row.session_id}#${n}`);
+  }
   const groups = new Map<string, TraceSummary[]>();
   for (const row of rows) {
-    const key = row.session_id ?? row.task_trace_id ?? row.trace_id;
+    const key = tileOf.get(row.trace_id) ?? row.trace_id;
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   return (
@@ -61,9 +75,6 @@ function TraceList({ rows, selected }: { rows: TraceSummary[]; selected?: string
                 const startsQuestion = conversation && (i === 0 || (ordered[i - 1].task_trace_id ?? ordered[i - 1].trace_id) !== task);
                 return (
                   <li key={row.trace_id}>
-                    {startsQuestion && row.cleared && i > 0 && (
-                      <div className="px-3 pt-2 text-[11px] font-medium uppercase tracking-wide text-slate-400">Conversation cleared</div>
-                    )}
                     {startsQuestion && (
                       <div className="flex items-start gap-2 px-3 pt-2 text-xs text-slate-700 dark:text-slate-200">
                         <span className="font-mono text-slate-400">Q{row.turn}</span>
@@ -251,6 +262,33 @@ function TraceDetail({ traceId }: { traceId: string }) {
               <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">What the model answered (not returned to the user as correct)</div>
             )}
             <p className="whitespace-pre-wrap text-sm leading-relaxed">{answer ?? "(no answer)"}</p>
+            {/* The sources this attempt cited, so a rejected answer can be checked against them. */}
+            {(() => {
+              // Results saved before attempts recorded sources have them only for the final answer.
+              const cited = thisAttempt?.citations ?? (isFinal ? result.citations : undefined);
+              if (!cited) return <div className="text-xs text-slate-400">Sources: not recorded for this attempt.</div>;
+              if (cited.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-medium text-slate-500">Sources:</span>
+                  {cited.map((c) => (
+                    <span
+                      key={c.chunk_id}
+                      title={c.chunk_id}
+                      className={cx(
+                        "inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs ring-1 ring-inset",
+                        c.source.startsWith("tool:")
+                          ? "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/30"
+                          : "bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-400/30",
+                      )}
+                    >
+                      {c.source.startsWith("tool:") ? <Wrench className="size-3" /> : <FileSearch className="size-3" />}
+                      {c.source.replace(/^tool:/, "")}
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
             {thisAttempt && <JudgeReasons attempt={thisAttempt} />}
           </div>
         </Card>

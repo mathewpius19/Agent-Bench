@@ -110,6 +110,8 @@ export interface ReviewAttempt {
   question: string;
   status: TaskStatus;
   answer: string | null;
+  /** This attempt's sources. Missing on results saved before attempts recorded them. */
+  citations?: { document_id: string; chunk_id: string; source: string }[];
   passed: boolean | null;
   checks: JudgeCheck[];
   feedback: string;

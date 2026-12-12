@@ -175,4 +175,10 @@ class GLEntriesOutput(BaseModel):
     period: str
     total_entries: int
     returned: int
+    # Net of every entry in the period, including any beyond the returned rows.
+    period_activity: str
+    # The GL (book) balance at period end, for an account with an opening balance (the
+    # cash accounts); the same figure as reconcile_cash_account's gl_balance. None for
+    # revenue and expense accounts, which have activity but no carried balance.
+    period_end_balance: str | None = None
     entries: list[GLEntry]

@@ -12,6 +12,16 @@ NO_EVIDENCE_ANSWER = "The indexed documents contain no passages relevant to this
 SUPERSEDED_PATTERN = re.compile(r"^\s*status:\s*superseded\b", re.IGNORECASE | re.MULTILINE)
 
 
+# with_feedback (app/evaluation/review.py) writes a retry as the question, the judge's
+# remarks, then this line and the rejected answer. Retrieval searches the text before it:
+# the remarks name what is missing (e.g. "escalated to the Controller"), so the search
+# finds the passage that backs it, while the long rejected answer would push the query
+# past the embedding model's token limit (all-MiniLM-L6-v2: 256) and crash the search.
+RETRY_MARKER = "\n\nThe previous answer was:\n"
+# Searches use at most this many words, about 200 tokens, so no query crashes the embedder.
+MAX_QUERY_WORDS = 120
+
+
 def is_superseded(text: str) -> bool:
     return SUPERSEDED_PATTERN.search(text) is not None
 

@@ -119,6 +119,9 @@ def test_rejected_answer_is_retried_with_remarks(
     assert traces == [attempts[0]["trace_id"], attempts[1]["trace_id"]]
     assert result["trace_id"] == attempts[1]["trace_id"]
     assert agent_answers.calls and len(agent_answers.calls) == 2
+    # Each attempt keeps its own sources, so a rejected one can be reviewed later.
+    assert all(a["citations"] for a in attempts)
+    assert attempts[1]["citations"] == result["citations"]
 
 
 def test_each_review_streams_as_soon_as_the_judge_decides(

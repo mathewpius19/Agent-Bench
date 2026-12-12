@@ -7,7 +7,7 @@ was started by the learner and finished by AI at the learner's request.
 import asyncio
 from typing import Any
 
-from app.agents.common import display_source
+from app.agents.common import MAX_QUERY_WORDS, RETRY_MARKER, display_source
 from app.agents.deps import NodeDeps
 from app.agents.graph import NodeFn
 from app.agents.state import AgentState, Evidence
@@ -19,7 +19,9 @@ def make_retrieve_node(deps: NodeDeps) -> NodeFn:
 
         Rules (tests/unit/test_graph_nodes.py checks each one):
         1. Call deps.retriever.search(question, deps.top_k) through
-           asyncio.to_thread (it is blocking: embeddings + FAISS).
+           asyncio.to_thread (it is blocking: embeddings + FAISS). Search the text
+           before RETRY_MARKER (a judge retry: the question and the judge's remarks,
+           not the rejected answer), cut to MAX_QUERY_WORDS words.
         2. Wrap the search in deps.tracer.span("retrieval_started",
            "retrieval_finished", top_k=deps.top_k) and fill the yielded dict with
            chunk_ids, scores and sources (lists, in rank order). Evals read these.
@@ -35,7 +37,10 @@ def make_retrieve_node(deps: NodeDeps) -> NodeFn:
             with deps.tracer.span(
                 "retrieval_started", "retrieval_finished", top_k=deps.top_k
             ) as found:
-                hits = await asyncio.to_thread(deps.retriever.search, state["question"], deps.top_k)
+                query = " ".join(
+                    state["question"].split(RETRY_MARKER, 1)[0].split()[:MAX_QUERY_WORDS]
+                )
+                hits = await asyncio.to_thread(deps.retriever.search, query, deps.top_k)
                 evidence: list[Evidence] = [
                     {
                         "chunk_id": str(hit["chunk_id"]),

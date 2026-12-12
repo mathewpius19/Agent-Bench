@@ -14,8 +14,8 @@ offline against versioned test cases.
 - **Grounded answers.** Every claim cites a retrieved passage or a tool result.
 - **Verification before release.** A deterministic verifier and an LLM judge both
   review the answer. A rejected answer is retried once with the judge's remarks.
-  If it is rejected again, it is held for human review and never shown to the
-  user as correct.
+  If it is rejected again, it is shown flagged "needs review" with the judge's
+  reasons, never as correct.
 - **The team's own standards.** A manager-approved guide per team tells the judge
   what a good answer looks like. Lessons from reviewed mistakes are added to it.
 - **Full traceability.** Every retrieval, model call, tool call and judge review
@@ -57,7 +57,8 @@ flowchart TD
 ```
 
 How a question is answered (within a conversation of up to 5 questions, a
-follow-up is first rewritten into a standalone question using the earlier turns):
+follow-up is first rewritten into a standalone question using the earlier turns;
+a message starting with "start over" clears the conversation):
 
 1. **Retrieve.** The question is matched against the corpus index, and the top
    passages become evidence with citation IDs.
@@ -95,7 +96,7 @@ verification and the judge can be measured against plain RAG.
 
 ## Getting started
 
-Requires Python 3.11 to 3.13, [uv](https://docs.astral.sh/uv/), and Node 22 for the UI.
+Requires Python 3.11 to 3.13, [uv](https://docs.astral.sh/uv/), and Node 20.19 or later for the UI.
 
 ```sh
 make setup                            # install dependencies
@@ -112,6 +113,14 @@ Run an eval with the judge, 3 repeats per case:
 uv run --extra rag python -m scripts.run_evals --dataset datasets/accounting-close/core.jsonl \
     --pack examples/rulepacks/accounting-close.yaml --corpus accounting-close \
     --agent graph --judge --repeats 3
+```
+
+Each run writes `report.md`, `results.jsonl` and `manifest.json` to
+`reports/evals/<run_id>/`. Before trusting a report, check that it shows 0 judge
+errors: a failed judge call adds no check. Compare two runs on the same dataset:
+
+```sh
+uv run python -m scripts.compare_runs reports/evals/<run_a> reports/evals/<run_b>
 ```
 
 Checks (lint, types, offline tests): `make check`.
