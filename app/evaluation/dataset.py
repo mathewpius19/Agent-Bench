@@ -4,7 +4,9 @@ A case line:
   {"case_id": "eng-001", "category": "grounded-qa", "question": "...",
    "scenario": "payments-retry-limit",          # optional: reuse a pack scenario's checks
    "checks": [{"rule": "contains_fact", "any_of": ["two"]}],
-   "reference": "Two total attempts."}          # optional: graded by the LLM judge
+   "reference": "Two total attempts.",          # optional: graded by the LLM judge
+   "evidence": [{"source": "payments.md",       # optional: passages that answer it,
+                 "quote": "two total attempts"}]}  # for retrieval precision/recall
 
 Cases with the same "conversation" are the turns of one conversation, in file
 order: each follow-up is rewritten with the earlier turns, as in the task API.
@@ -27,6 +29,20 @@ class DatasetError(ValueError):
     """The dataset or a case is malformed. Raised before any model call."""
 
 
+class EvidenceLabel(BaseModel):
+    """A passage that answers the case: its document and a verbatim quote.
+
+    At most 100 characters, the chunk overlap, so the quote always lies whole
+    inside one chunk. Scores retrieval (scripts/retrieval_eval.py); a test checks
+    every quote still appears in its document.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*\.(md|txt)$")
+    quote: str = Field(min_length=10, max_length=100)
+
+
 class EvalCase(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -43,6 +59,8 @@ class EvalCase(BaseModel):
     reference: str | None = Field(default=None, min_length=1, max_length=2000)
     # Turns sharing a conversation id run in order, with the earlier turns as context.
     conversation: str | None = Field(default=None, pattern=SLUG)
+    # Passages that answer the question, for retrieval precision and recall.
+    evidence: list[EvidenceLabel] = Field(default_factory=list, max_length=10)
 
 
 @dataclass(frozen=True)

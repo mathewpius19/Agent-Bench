@@ -1,6 +1,6 @@
 .PHONY: setup check format test ingest serve acceptance seed-ledger mcp mcp-http web web-dev
-PY_SOURCES = app scripts/ingest.py scripts/search.py scripts/rulepack.py scripts/seed_ledger.py tests
-MYPY_SOURCES = app/mcp app/rag app/llm app/agents app/api app/core app/tools app/telemetry app/evaluation app/main.py scripts/ingest.py scripts/search.py scripts/rulepack.py
+PY_SOURCES = app scripts/ingest.py scripts/search.py scripts/retrieval_eval.py scripts/rulepack.py scripts/seed_ledger.py tests
+MYPY_SOURCES = app/mcp app/rag app/llm app/agents app/api app/core app/tools app/telemetry app/evaluation app/main.py scripts/ingest.py scripts/search.py scripts/retrieval_eval.py scripts/rulepack.py
 setup:
 	uv sync --locked --extra rag
 check:
