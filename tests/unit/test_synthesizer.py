@@ -1,7 +1,4 @@
-"""AI-provided test cases; learner owns parse_grounded_answer.
-
-These fail with NotImplementedError until you implement it.
-"""
+"""Tests for parse_grounded_answer."""
 
 import json
 from typing import Any

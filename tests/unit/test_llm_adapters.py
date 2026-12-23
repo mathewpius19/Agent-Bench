@@ -1,4 +1,4 @@
-"""AI-written tests for the Ollama and OpenRouter HTTP adapters (no network)."""
+"""Tests for the Ollama and OpenRouter HTTP adapters (no network)."""
 
 import json
 from typing import Any

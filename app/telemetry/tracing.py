@@ -1,6 +1,5 @@
 """Per-task tracer: spans with timings, linked by parent span IDs.
 
-Learner-owned. The signatures are an AI-written contract; the bodies are yours.
 One Tracer per task. It is not shared across concurrent tasks.
 """
 
@@ -30,7 +29,7 @@ class Tracer:
     ) -> None:
         """`clock` measures durations in seconds; `now` stamps events. Tests inject both.
 
-        `listener` (AI-written) receives each event as it is recorded, e.g. to stream
+        `listener` receives each event as it is recorded, e.g. to stream
         a live task to the UI. A failing listener is logged and never fails the task.
         """
         self.task_id = task_id

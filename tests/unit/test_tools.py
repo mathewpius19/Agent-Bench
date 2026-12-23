@@ -1,4 +1,4 @@
-"""AI-written tests for the tool registry and the four starter tools."""
+"""Tests for the tool registry and the four starter tools."""
 
 import json
 import time

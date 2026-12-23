@@ -1,4 +1,4 @@
-"""Helpers shared by the baseline and the graph nodes. AI-written plumbing."""
+"""Helpers shared by the baseline and the graph nodes."""
 
 import json
 import re
@@ -45,7 +45,7 @@ def alias_evidence(hits: list[Any]) -> dict[str, Any]:
 
 
 def tool_result_evidence(call: dict[str, Any], number: int) -> dict[str, Any]:
-    """One successful tool result as an evidence item. AI-written.
+    """One successful tool result as an evidence item.
 
     Added to state["evidence"] by the tool node, so the answer can cite a tool
     result like any passage, and numbers_traceable counts its numbers. `number`

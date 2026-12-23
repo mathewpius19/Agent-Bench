@@ -1,4 +1,4 @@
-"""The judge gate on live tasks (judge=true). AI-written. A fake judge model, offline."""
+"""The judge gate on live tasks (judge=true). A fake judge model, offline."""
 
 # The `client` and `ledger_db` fixtures are imported from test_ui_routes.
 # ruff: noqa: F811

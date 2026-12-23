@@ -1,4 +1,4 @@
-"""What every graph node can use, built once per task by the orchestrator. AI-written plumbing.
+"""What every graph node can use, built once per task by the orchestrator.
 
 Nodes get dependencies through this object instead of importing globals, so
 tests can pass fakes (a fake retriever, a scripted LLM) without patching.
@@ -21,7 +21,7 @@ class NodeDeps:
     docs_dir: str  # corpus docs folder, for display_source()
     top_k: int = 5
     usage: UsageTotals = field(default_factory=UsageTotals)  # add every LLMResponse here
-    # Tool step (Part 3). tools=None means no tools for this task.
+    # Tool step. tools=None means no tools for this task.
     tools: ToolRegistry | None = None
     tool_context: ToolContext = field(default_factory=ToolContext)
     allowed_tools: set[str] | None = None  # None = every registered tool

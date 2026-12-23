@@ -1,4 +1,4 @@
-"""AI-provided test cases; learner owns retrieve, synthesize, verify_draft and verify.
+"""Tests for retrieve, synthesize, verify_draft and verify.
 
 Fakes: a retriever that returns fixed hits (or raises) and an LLM that replies
 from a script and records every message list it was sent. No network.

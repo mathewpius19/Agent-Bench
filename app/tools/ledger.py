@@ -1,6 +1,6 @@
 """Read-only ledger tools: bank reconciliation, flux analysis, GL detail.
 
-AI-written at the learner's request. All arithmetic is done here, in integer
+All arithmetic is done here, in integer
 cents and Decimal, so the model only explains results it did not compute.
 
 Safety: the database is opened read-only (SQLite mode=ro), every query is

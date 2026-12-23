@@ -1,4 +1,4 @@
-"""Deterministic mock observations. AI-written at the learner's request.
+"""Deterministic mock observations.
 
 A fixture names one world state. Eval cases pick a fixture so the expected
 facts in each case match exactly what the tool returns.

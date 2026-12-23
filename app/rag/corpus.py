@@ -1,4 +1,4 @@
-"""Named corpora: one docs folder and one index per domain. AI-written plumbing.
+"""Named corpora: one docs folder and one index per domain.
 
 Layout: <corpora_dir>/<name>/docs/*.md|*.txt and <corpora_dir>/<name>/index/.
 Names are slugs, so a request can never point outside the corpora root.

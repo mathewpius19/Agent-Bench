@@ -1,7 +1,7 @@
-"""AI-written API tests with a fake retriever and model (no index, no network).
+"""API tests with a fake retriever and model (no index, no network).
 
 The synthesizer is replaced by small stubs so these tests check the wiring
-independently of the learner's parse_grounded_answer.
+independently of parse_grounded_answer.
 """
 
 import asyncio

@@ -1,4 +1,4 @@
-"""MCP server: the accounting ledger tools and close policies over MCP. AI-written.
+"""MCP server: the accounting ledger tools and close policies over MCP.
 
 A thin FastMCP layer over ToolRegistry. Every call goes through
 `ToolRegistry.execute`, so MCP clients get exactly what the agent gets:

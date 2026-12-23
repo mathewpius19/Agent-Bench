@@ -1,8 +1,4 @@
-"""Model adapters behind one `LLMClient` interface.
-
-`LLMResponse` and `parse_ollama_response` are learner-written. The HTTP adapters
-and `parse_openrouter_response` were AI-written at the learner's request.
-"""
+"""Model adapters behind one `LLMClient` interface."""
 
 import asyncio
 import time

@@ -1,7 +1,5 @@
 """Wire the nodes into a LangGraph StateGraph.
 
-Learner-owned. `GraphNodes` is an AI-written contract; `build_graph` is yours.
-
 Shape (hub and spoke): every worker node returns to the supervisor, and the
 supervisor's `route` decides where to go next.
 
@@ -86,6 +84,6 @@ def build_graph(nodes: GraphNodes) -> Any:
 def recursion_limit(max_steps: int) -> int:
     """LangGraph's own hard stop, a backstop behind the supervisor's step limit.
 
-    Each loop is two node visits (supervisor + worker), plus finish. AI-written.
+    Each loop is two node visits (supervisor + worker), plus finish.
     """
     return 2 * max_steps + 4

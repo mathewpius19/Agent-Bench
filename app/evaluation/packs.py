@@ -1,4 +1,4 @@
-"""Uploadable rule packs: domain knowledge as validated, versioned data. AI-written plumbing.
+"""Uploadable rule packs: domain knowledge as validated, versioned data.
 
 A pack is never executed. It is parsed with yaml.safe_load, validated against
 this schema and the registered rule names, then stored immutably by version.

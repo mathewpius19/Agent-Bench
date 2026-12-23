@@ -1,5 +1,5 @@
 """Conversations through the task API: rewrite, context, reset and the cap.
-AI-written. Offline: fake model, fake retriever, baseline agent."""
+Offline: fake model, fake retriever, baseline agent."""
 
 import json
 import uuid

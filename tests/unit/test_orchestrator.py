@@ -1,6 +1,6 @@
-"""AI-written tests for the orchestrator: final state -> TaskResponse, tracing, limits.
+"""Tests for the orchestrator: final state -> TaskResponse, tracing, limits.
 
-Fake node builders stand in for the learner's nodes, so these run before Part 2 is done.
+Fake node builders stand in for the real nodes.
 """
 
 import asyncio

@@ -1,8 +1,4 @@
-"""Retrieve node: search the corpus once and add the hits to state["evidence"].
-
-Learner-owned. `make_retrieve_node` is an AI-written factory; the body of `retrieve`
-was started by the learner and finished by AI at the learner's request.
-"""
+"""Retrieve node: search the corpus once and add the hits to state["evidence"]."""
 
 import asyncio
 from typing import Any

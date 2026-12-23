@@ -1,7 +1,6 @@
-"""AI-provided test cases; learner owns build_graph.
+"""Tests for build_graph.
 
 Fake nodes record the order they ran in, so each test reads as a path through the graph.
-These need merge_evidence, route and supervisor_node implemented first.
 """
 
 from typing import Any

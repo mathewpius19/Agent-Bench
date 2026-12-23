@@ -1,4 +1,4 @@
-"""Validated tool inputs and outputs. AI-written at the learner's request.
+"""Validated tool inputs and outputs.
 
 Every input model forbids extra fields, so a model-proposed argument that is
 not in the schema is rejected rather than ignored.

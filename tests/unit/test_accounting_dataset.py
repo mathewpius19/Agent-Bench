@@ -1,4 +1,4 @@
-"""The accounting-close datasets plan against their rule pack. AI-written."""
+"""The accounting-close datasets plan against their rule pack."""
 
 from pathlib import Path
 

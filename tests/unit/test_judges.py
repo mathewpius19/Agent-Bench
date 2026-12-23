@@ -1,4 +1,4 @@
-"""AI-written tests for the LLM judge. A fake model returns canned verdicts, offline."""
+"""Tests for the LLM judge. A fake model returns canned verdicts, offline."""
 
 import json
 from pathlib import Path

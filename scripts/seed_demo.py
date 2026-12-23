@@ -1,8 +1,8 @@
-"""AI scaffold: learner implements seed_demo and its CLI contract."""
+"""Seed demo data. Not implemented."""
 
 
 def main() -> None:
-    raise SystemExit("Not implemented: complete the corresponding learner milestone first.")
+    raise SystemExit("Not implemented.")
 
 
 if __name__ == "__main__":

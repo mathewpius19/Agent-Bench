@@ -1,8 +1,6 @@
-"""AI-provided test cases; learner owns evaluate, extract_amounts and the rules.
+"""Tests for evaluate, extract_amounts and the rules.
 
-Every test runs through evaluate(), so all of them fail with
-NotImplementedError until evaluate() exists. Implement it first; the
-example-rule tests should then pass. Sample data is reconciliation-flavored;
+Every test runs through evaluate(). Sample data is reconciliation-flavored;
 the rules themselves are domain-independent.
 """
 
@@ -186,7 +184,7 @@ def test_example_rules(check: dict[str, Any], s: EvalSubject, passed: bool) -> N
     assert one(check, s).passed is passed
 
 
-# --- learner rules -------------------------------------------------------------
+# --- rules ---------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

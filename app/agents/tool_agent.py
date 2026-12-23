@@ -1,8 +1,5 @@
 """Tool node: one bounded ReAct step per visit (reason -> act -> observe).
 
-Learner-owned. ToolDecision, ToolDecisionError and the factory are an AI-written
-contract; `parse_tool_decision` and the body of `tools` are yours.
-
 The loop itself is the graph: supervisor -> tools -> supervisor -> tools ...
 Each visit makes at most one model call and one tool call. The supervisor stops
 the loop when the node sets tools_done, or at max_tool_calls, or at max_steps.

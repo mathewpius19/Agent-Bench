@@ -1,4 +1,4 @@
-"""Read-only ledger browsing for the UI. AI-written.
+"""Read-only ledger browsing for the UI.
 
 Queries go through ToolRegistry.execute with the accounting allowlist, so the UI
 sees exactly what the agent and MCP clients see: validated arguments, read-only

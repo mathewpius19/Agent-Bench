@@ -1,6 +1,6 @@
 """Conversation memory: reset phrases, context, carried tool outputs, the rewrite's
 figure check, the store, carried evidence in the graph, and conversation evals.
-AI-written. Offline."""
+Offline."""
 
 import json
 from pathlib import Path

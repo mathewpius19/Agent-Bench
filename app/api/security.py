@@ -1,4 +1,4 @@
-"""Admin check for upload, trace and live-run routes. AI-written plumbing.
+"""Admin check for upload, trace and live-run routes.
 
 Two ways in, and the browser holds neither credential:
 - A trusted local caller: TRUST_LOOPBACK=true and the request comes from this

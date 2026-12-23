@@ -1,6 +1,6 @@
 """Run an eval suite: every case x N repeats -> results.jsonl + manifest.json.
 
-AI-written plumbing. The runner records raw check results only. Pass/fail
+The runner records raw check results only. Pass/fail
 policy (what counts as a passed case) and aggregation live in metrics.py.
 
 With a `judge` (app/evaluation/judges.py), each answer is also graded against its

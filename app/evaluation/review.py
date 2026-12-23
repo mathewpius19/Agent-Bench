@@ -1,6 +1,6 @@
 """The judge gate: answer, judge, retry once with the judge's remarks, else hold.
 
-AI-written at the learner's request. One code path for live tasks
+One code path for live tasks
 (POST /v1/tasks with judge=true) and eval runs, so what the UI shows is
 exactly what the evals measure.
 
