@@ -1,5 +1,6 @@
 # Canadian subsidiary close addendum
 
+Status: active
 Revision: ca-v2
 Owner: Country Finance Lead, Canadian subsidiary
 Approved by: Controller

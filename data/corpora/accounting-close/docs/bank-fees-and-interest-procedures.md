@@ -1,5 +1,6 @@
 # Bank fees and interest procedures
 
+Status: active
 Revision: close-v1
 Owner: Senior Accountant
 

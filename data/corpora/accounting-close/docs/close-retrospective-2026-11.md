@@ -1,5 +1,6 @@
 # Close retrospective: November 2026
 
+Status: active
 Date of meeting: 2026-12-11
 Facilitator: Priya Raman (Accounting Manager)
 Attendees: Dana Whitfield, Marcus Lee, Elena Cruz, Tom Okafor, Nadia Brooks, Grace Kim, Sam Patel

@@ -1,5 +1,6 @@
 # Accounts payable inbox memo
 
+Status: active
 Revision: close-v1
 
 Northwind Logistics invoices are paid by ACH on net-30 terms.

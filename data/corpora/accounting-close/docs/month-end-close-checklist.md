@@ -1,5 +1,6 @@
 # Month-end close checklist
 
+Status: active
 Revision: close-v2
 Owner: Senior Accountant
 

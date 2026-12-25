@@ -1,5 +1,6 @@
 # FinSys implementation plan
 
+Status: active
 Revision: proj-v2
 Owner: Controller (project sponsor)
 Project lead: Marcus Lee, Senior Accountant

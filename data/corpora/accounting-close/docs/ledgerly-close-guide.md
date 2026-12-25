@@ -1,5 +1,6 @@
 # Ledgerly guide for the close
 
+Status: active
 Revision: sys-v3
 Owner: IT Systems Administrator, with the Senior Accountant
 

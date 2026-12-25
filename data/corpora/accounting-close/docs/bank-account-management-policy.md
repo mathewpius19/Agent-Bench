@@ -1,5 +1,6 @@
 # Bank account management policy
 
+Status: active
 Revision: treasury-v3
 Owner: Treasury Manager
 

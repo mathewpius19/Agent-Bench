@@ -1,5 +1,6 @@
 # Flux explanation examples (training material)
 
+Status: active
 Revision: training-2026
 Owner: Accounting Manager
 

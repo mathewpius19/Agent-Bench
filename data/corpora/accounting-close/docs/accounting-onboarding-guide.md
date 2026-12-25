@@ -1,5 +1,6 @@
 # Accounting team onboarding guide
 
+Status: active
 Revision: onboard-v3
 Owner: Accounting Manager
 

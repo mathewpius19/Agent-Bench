@@ -1,5 +1,6 @@
 # Year-end close addendum: December 2026
 
+Status: active
 Revision: ye-2026
 Owner: Controller
 Applies to: the December 2026 close of the US parent company only

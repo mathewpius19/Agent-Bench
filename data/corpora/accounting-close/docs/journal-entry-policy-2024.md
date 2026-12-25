@@ -1,7 +1,7 @@
 # Journal entry policy (2024)
 
-Revision: close-v1
 Status: superseded by the journal entry policy, revision close-v2, effective January 2026
+Revision: close-v1
 Owner: Controller
 
 Every manual journal entry needs supporting documentation.

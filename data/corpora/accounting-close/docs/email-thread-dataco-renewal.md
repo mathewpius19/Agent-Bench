@@ -1,5 +1,7 @@
 # Email thread: DataCo annual license renewal
 
+Status: active
+
 Exported from the AP shared mailbox for the November 2026 close folder.
 
 ---

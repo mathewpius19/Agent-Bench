@@ -1,5 +1,7 @@
 # Email thread: Sales kickoff offsite, Denver
 
+Status: active
+
 Exported from the AP shared mailbox for the December 2026 close folder.
 
 ---

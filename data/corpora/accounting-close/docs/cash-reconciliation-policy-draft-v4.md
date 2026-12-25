@@ -1,7 +1,8 @@
 # Cash reconciliation policy: proposed revision (DRAFT)
 
+Status: draft
 Revision: close-v4-draft
-Draft status: DRAFT for discussion. Not approved. Has no effect until the Controller approves it and it is published as a new revision.
+Approval: for discussion. Not approved. Has no effect until the Controller approves it and it is published as a new revision.
 Prepared by: Marcus Lee, Senior Accountant
 Circulated: 2026-10-02
 

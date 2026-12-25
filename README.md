@@ -107,6 +107,19 @@ make ingest CORPUS=accounting-close   # build a corpus index
 make web && make serve                # UI and API at http://127.0.0.1:8000
 ```
 
+Every document in `data/corpora/<name>/docs/` starts with the same header:
+
+```md
+# Cash reconciliation policy
+
+Status: active
+```
+
+`Status` is `active`, `draft` or `superseded by <document>`. Only active documents
+are indexed, so an outdated or unapproved rule is never retrieved. Ingestion
+rejects a document without this header, and warns when two active documents look
+like versions of the same one.
+
 Run an eval with the judge, 3 repeats per case:
 
 ```sh

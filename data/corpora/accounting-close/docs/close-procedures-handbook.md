@@ -1,5 +1,6 @@
 # Month-end close procedures handbook
 
+Status: active
 Revision: close-v2
 Owner: Accounting Manager
 Applies to: the US parent company books in Ledgerly

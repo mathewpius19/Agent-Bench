@@ -1,5 +1,6 @@
 # Balance sheet reconciliation policy (non-cash accounts)
 
+Status: active
 Revision: close-v2
 Owner: Accounting Manager
 

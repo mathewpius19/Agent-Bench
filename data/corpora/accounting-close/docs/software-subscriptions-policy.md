@@ -1,5 +1,6 @@
 # Software subscriptions policy
 
+Status: active
 Revision: ap-v2
 Owner: AP Lead
 Reviewed by: Accounting Manager

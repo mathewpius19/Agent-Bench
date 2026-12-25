@@ -1,5 +1,6 @@
 # Orders service
 
+Status: active
 Revision: demo-v1
 Owner: commerce-core team
 

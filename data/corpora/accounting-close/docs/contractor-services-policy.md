@@ -1,5 +1,6 @@
 # Contractor and professional services policy
 
+Status: active
 Revision: ap-v2
 Owner: Accounting Manager
 

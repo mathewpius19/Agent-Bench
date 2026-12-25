@@ -1,5 +1,6 @@
 # Vendor master data policy
 
+Status: active
 Revision: ap-v3
 Owner: AP Lead
 Approved by: Controller

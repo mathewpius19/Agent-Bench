@@ -1,5 +1,6 @@
 # Expense accruals policy
 
+Status: active
 Revision: close-v1
 
 An expense of $10,000 or more for goods or services received in the period, with

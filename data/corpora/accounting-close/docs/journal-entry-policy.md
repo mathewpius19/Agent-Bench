@@ -1,5 +1,6 @@
 # Journal entry policy
 
+Status: active
 Revision: close-v2
 
 Every manual journal entry needs supporting documentation and an approver other

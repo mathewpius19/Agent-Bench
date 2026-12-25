@@ -1,5 +1,6 @@
 # Approval authority matrix
 
+Status: active
 Revision: fin-v6
 Owner: CFO
 Effective: 2026-03-01

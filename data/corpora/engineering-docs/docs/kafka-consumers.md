@@ -1,5 +1,6 @@
 # Kafka consumer processing guide
 
+Status: active
 Revision: demo-v1
 
 Order events are consumed with at-least-once delivery. Consumers commit the

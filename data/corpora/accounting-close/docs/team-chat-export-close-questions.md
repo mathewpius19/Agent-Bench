@@ -1,5 +1,7 @@
 # Team chat export: #close-questions (November 2026)
 
+Status: active
+
 Exported for the November close folder. Informal discussion; not policy. Where a
 message conflicts with a policy, the policy applies.
 

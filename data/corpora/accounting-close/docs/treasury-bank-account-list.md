@@ -1,5 +1,6 @@
 # Bank account list
 
+Status: active
 Revision: treasury-2026-09
 Owner: Treasury Manager
 Last reviewed: 2026-09-30

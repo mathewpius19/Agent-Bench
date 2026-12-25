@@ -1,5 +1,6 @@
 # Flux analysis policy
 
+Status: active
 Revision: close-v2
 Owner: Accounting Manager
 

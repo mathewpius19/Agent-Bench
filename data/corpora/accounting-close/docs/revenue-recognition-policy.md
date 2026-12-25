@@ -1,5 +1,6 @@
 # Revenue recognition policy
 
+Status: active
 Revision: rev-v3
 Owner: Controller
 

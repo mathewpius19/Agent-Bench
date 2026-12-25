@@ -1,5 +1,6 @@
 # Accounts receivable and cash application procedures
 
+Status: active
 Revision: rev-v2
 Owner: Revenue Accounting Lead
 

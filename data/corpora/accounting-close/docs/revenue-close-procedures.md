@@ -1,5 +1,6 @@
 # Revenue close procedures
 
+Status: active
 Revision: rev-v2
 Owner: Revenue Accounting Lead
 

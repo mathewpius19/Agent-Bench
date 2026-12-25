@@ -19,6 +19,9 @@ KEY = "test-admin-key"
 ADMIN = {"X-Admin-Key": KEY}
 
 
+HEADER = "# Title\n\nStatus: active\n\n"
+
+
 class HashEmbedder:
     spec = EmbeddingSpec("hash-fixture", "rev-1", 8, 4096)
 
@@ -50,8 +53,8 @@ def upload(client: TestClient, corpus: str = "accounting", **extra: Any) -> Any:
     body = {
         "corpus": corpus,
         "documents": [
-            {"filename": "recon-policy.md", "text": "Reconcile cash monthly."},
-            {"filename": "materiality.txt", "text": "Items above 5,000 are material."},
+            {"filename": "recon-policy.md", "text": HEADER + "Reconcile cash monthly."},
+            {"filename": "materiality.txt", "text": HEADER + "Items above 5,000 are material."},
         ],
         **extra,
     }
@@ -72,7 +75,7 @@ def test_upload_creates_and_indexes_a_new_corpus(client: TestClient, tmp_path: P
 
 def test_upload_adds_unless_replace(client: TestClient) -> None:
     upload(client)
-    extra = {"filename": "close-calendar.md", "text": "Close runs on business day 3."}
+    extra = {"filename": "close-calendar.md", "text": HEADER + "Close runs on business day 3."}
     added = client.post(
         "/v1/documents/ingest",
         json={"corpus": "accounting", "documents": [extra]},
@@ -98,8 +101,35 @@ def test_upload_adds_unless_replace(client: TestClient) -> None:
     ],
 )
 def test_unsafe_names_are_rejected(client: TestClient, corpus: str, filename: str) -> None:
-    body = {"corpus": corpus, "documents": [{"filename": filename, "text": "x"}]}
+    body = {"corpus": corpus, "documents": [{"filename": filename, "text": HEADER}]}
     assert client.post("/v1/documents/ingest", json=body, headers=ADMIN).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "No header at all.",
+        "# Title\n\nNo status line.",
+        "# Title\n\nStatus: final\n",
+        "# Title\n\nStatus: superseded\n",
+        "# Title\n\nOwner: Controller\nStatus: active\n",
+        "# Title\n\nStatus: Active\n",
+    ],
+)
+def test_a_document_without_the_header_is_rejected_before_anything_changes(
+    client: TestClient, tmp_path: Path, text: str
+) -> None:
+    upload(client)
+    body = {
+        "corpus": "accounting",
+        "documents": [{"filename": "new.md", "text": text}],
+        "replace": True,
+    }
+    response = client.post("/v1/documents/ingest", json=body, headers=ADMIN)
+    assert response.status_code == 422
+    assert "new.md must start with" in response.json()["detail"]
+    docs = tmp_path / "corpora" / "accounting" / "docs"
+    assert sorted(p.name for p in docs.iterdir()) == ["materiality.txt", "recon-policy.md"]
 
 
 def test_uploads_require_the_admin_key(client: TestClient) -> None:

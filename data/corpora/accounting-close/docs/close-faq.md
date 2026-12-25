@@ -1,5 +1,6 @@
 # Month-end close FAQ
 
+Status: active
 Revision: faq-2026-11
 Owner: Accounting Manager
 

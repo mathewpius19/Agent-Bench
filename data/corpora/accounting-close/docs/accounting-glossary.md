@@ -1,5 +1,6 @@
 # Accounting glossary
 
+Status: active
 Revision: close-v1
 Owner: Controller
 

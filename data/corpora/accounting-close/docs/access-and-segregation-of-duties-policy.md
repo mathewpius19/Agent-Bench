@@ -1,5 +1,6 @@
 # System access and segregation of duties policy
 
+Status: active
 Revision: it-fin-v2
 Owner: Controller
 Administered by: IT Systems Administrator

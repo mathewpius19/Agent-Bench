@@ -1,5 +1,6 @@
 # Accounts payable policy
 
+Status: active
 Revision: ap-v4
 Owner: AP Lead
 Approved by: Controller

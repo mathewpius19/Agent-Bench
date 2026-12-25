@@ -1,5 +1,6 @@
 # Petty cash policy
 
+Status: active
 Revision: office-v2
 Owner: Office Manager, Chicago office
 Reviewed by: Accounting Manager

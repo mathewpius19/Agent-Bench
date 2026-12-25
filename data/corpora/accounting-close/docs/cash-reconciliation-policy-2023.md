@@ -1,7 +1,7 @@
 # Cash reconciliation policy (2023)
 
-Revision: cash-2023
 Status: superseded by the cash reconciliation policy (2024), and later by revision close-v3
+Revision: cash-2023
 Owner: Assistant Controller (role no longer exists)
 
 Each bank account is reconciled within ten business days after month end.

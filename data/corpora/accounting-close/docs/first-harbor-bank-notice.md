@@ -1,5 +1,6 @@
 # First Harbor Bank: notice to commercial clients on fee posting and reconciliation
 
+Status: active
 From: First Harbor Bank, Commercial Client Services
 Date: 2026-11-15
 Received by: Treasury (forwarded from the AP inbox)

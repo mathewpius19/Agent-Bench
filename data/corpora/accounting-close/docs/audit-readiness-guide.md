@@ -1,5 +1,6 @@
 # Year-end audit readiness guide
 
+Status: active
 Revision: audit-2026
 Owner: Senior Accountant
 

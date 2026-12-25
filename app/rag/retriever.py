@@ -30,7 +30,9 @@ class Retriever:
     @classmethod
     def build(cls, chunks: list[Chunk], embedder: Embedder) -> "Retriever":
         records = validate_chunks(chunks)
-        vectors = embedder.encode([str(record["text"]) for record in records])
+        # "search_text" is what gets embedded when it differs from the stored text.
+        texts = [str(record.pop("search_text", record["text"])) for record in records]
+        vectors = embedder.encode(texts)
         return cls(FaissStore(records, vectors, embedder.spec), embedder)
 
     def search(

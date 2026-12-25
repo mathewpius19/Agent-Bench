@@ -1,5 +1,6 @@
 # Vendor contract summaries
 
+Status: active
 Revision: ap-2026-10
 Owner: AP Lead
 

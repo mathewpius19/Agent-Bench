@@ -1,5 +1,6 @@
 # Close metrics: definitions and 2026 results
 
+Status: active
 Revision: metrics-2026-11
 Owner: Accounting Manager
 

@@ -1,5 +1,6 @@
 # Treasury cash management procedures
 
+Status: active
 Revision: treasury-v2
 Owner: Treasury Manager
 

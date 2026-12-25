@@ -1,5 +1,6 @@
 # Corporate card policy
 
+Status: active
 Revision: te-v3
 Owner: AP Lead
 

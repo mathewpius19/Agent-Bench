@@ -1,5 +1,6 @@
 # Orders triage runbook
 
+Status: active
 Revision: demo-v1
 
 When the orders error rate is above 5%, check the payments service first.

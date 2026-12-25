@@ -1,5 +1,6 @@
 # Controller memo: cash reconciliation policy revision close-v3
 
+Status: active
 From: Dana Whitfield, Controller
 To: Accounting, Treasury, Accounts Payable
 Date: 2026-06-15

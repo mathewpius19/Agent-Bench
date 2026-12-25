@@ -1,7 +1,7 @@
 # Flux analysis policy (2024)
 
-Revision: close-v1
 Status: superseded by the flux analysis policy, revision close-v2, effective January 2026
+Revision: close-v1
 Owner: Accounting Manager
 
 Each month, income statement accounts are compared with the prior month. A

@@ -1,5 +1,6 @@
 # Close roles and responsibilities
 
+Status: active
 Revision: close-v2
 Owner: Controller
 

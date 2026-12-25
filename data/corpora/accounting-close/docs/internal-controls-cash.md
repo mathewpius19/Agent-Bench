@@ -1,5 +1,6 @@
 # Internal controls narrative: cash
 
+Status: active
 Revision: icfr-2026
 Owner: Controller
 Tested by: Internal Audit

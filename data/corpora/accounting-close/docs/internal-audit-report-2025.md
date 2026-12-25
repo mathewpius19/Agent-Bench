@@ -1,9 +1,10 @@
 # Internal audit report: month-end close and cash controls (2025)
 
+Status: active
 Report date: 2025-11-14
 Issued by: Internal Audit (Lena Novak, Internal Audit Director)
 Distribution: CFO, Controller, Audit Committee
-Status: final; remediation tracked in the deficiency tracker
+Report status: final; remediation tracked in the deficiency tracker
 
 ## Scope
 

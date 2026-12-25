@@ -1,5 +1,6 @@
 # Finance record retention policy
 
+Status: active
 Revision: fin-v2
 Owner: Controller
 

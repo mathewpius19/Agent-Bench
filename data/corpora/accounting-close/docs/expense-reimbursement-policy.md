@@ -1,5 +1,6 @@
 # Travel and expense reimbursement policy
 
+Status: active
 Revision: te-v5
 Owner: AP Lead
 Approved by: Controller
