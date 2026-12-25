@@ -14,7 +14,7 @@ ROOT = Path(__file__).parents[2]
 PACK = parse_pack((ROOT / "examples" / "rulepacks" / "accounting-close.yaml").read_bytes())
 
 
-@pytest.mark.parametrize("name", ["core", "holdout"])
+@pytest.mark.parametrize("name", ["core", "holdout", "holdout-2"])
 def test_accounting_dataset_plans(name: str) -> None:
     planned = plan_cases(
         load_dataset(ROOT / "datasets" / "accounting-close" / f"{name}.jsonl"), PACK
@@ -45,7 +45,12 @@ def test_evidence_quotes_lie_whole_in_one_chunk(path: Path) -> None:
             )
 
 
-def test_holdout_does_not_repeat_core_questions() -> None:
-    core = load_dataset(ROOT / "datasets" / "accounting-close" / "core.jsonl")
-    holdout = load_dataset(ROOT / "datasets" / "accounting-close" / "holdout.jsonl")
-    assert not {c.question for c in core.cases} & {c.question for c in holdout.cases}
+@pytest.mark.parametrize("name", ["holdout", "holdout-2"])
+def test_holdout_shares_no_question_or_case_id_with_any_other_dataset(name: str) -> None:
+    folder = ROOT / "datasets" / "accounting-close"
+    held = load_dataset(folder / f"{name}.jsonl").cases
+    others = [
+        case for p in folder.glob("*.jsonl") if p.stem != name for case in load_dataset(p).cases
+    ]
+    assert not {c.question for c in held} & {c.question for c in others}
+    assert not {c.case_id for c in held} & {c.case_id for c in others}
