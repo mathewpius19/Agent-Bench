@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, CheckCircle2, Lightbulb, Scale, XCircle } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle2, Lightbulb, MessageCircleQuestion, Scale, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Card, StatusBadge } from "../components/ui";
@@ -54,6 +54,32 @@ const TIPS: Tip[] = [
     why: "The search matches the wording of your documents. Account names from the chart of accounts and document titles find the right passages.",
     weak: "What's the deal with the SaaS spend?",
     better: "What drove the change in Software Subscriptions (account 6200) in November 2026?",
+  },
+];
+
+/** Questions the accounting documents answer, by whether they quote a code, amount or date. */
+const EXAMPLES: { title: string; hint: string; questions: string[] }[] = [
+  {
+    title: "Quote a code, amount or date",
+    hint: "Copy it exactly as it appears in the document or system.",
+    questions: [
+      "What happens when petty cash falls below $75?",
+      "Who needs to review an SOW worth more than $100,000?",
+      "When is the auditors' fieldwork for fiscal 2026?",
+      "What did First Harbor's notice of 2026-11-15 change about when service charges are posted?",
+      "What did the October 2026 close retrospective say about CHK-4471?",
+    ],
+  },
+  {
+    title: "Or describe the situation",
+    hint: "Plain words work when you don't know which document covers it.",
+    questions: [
+      "If someone moves to a different job here, when do they lose their old system access?",
+      "Is there a way to avoid reversing accruals by hand?",
+      "Who locks the period if the Controller is on holiday?",
+      "A customer wants to pay us with a paper check. What do we do?",
+      "What does Treasury do if the payroll account is running low before the next transfer?",
+    ],
   },
 ];
 
@@ -134,6 +160,22 @@ export function Guide() {
 
       <Card title={<span className="inline-flex items-center gap-2"><Lightbulb className="size-4 text-amber-500" /> Writing a question that gets an accurate answer</span>}>
         <ul className="space-y-3">{TIPS.map((t) => <TipCard key={t.title} tip={t} />)}</ul>
+      </Card>
+
+      <Card title={<span className="inline-flex items-center gap-2"><MessageCircleQuestion className="size-4 text-indigo-500" /> Questions to try with the accounting documents</span>}>
+        <div className="grid gap-5 sm:grid-cols-2">
+          {EXAMPLES.map((group) => (
+            <div key={group.title}>
+              <div className="text-sm font-medium">{group.title}</div>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{group.hint}</p>
+              <ul className="mt-2 space-y-2">
+                {group.questions.map((q) => (
+                  <li key={q} className="rounded-md bg-slate-50 p-2.5 text-sm text-slate-700 dark:bg-slate-800/60 dark:text-slate-200">{q}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </Card>
 
       <Card title={<span className="inline-flex items-center gap-2"><AlertTriangle className="size-4 text-amber-500" /> What it cannot do</span>}>
