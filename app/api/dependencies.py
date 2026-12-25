@@ -1,5 +1,6 @@
 """Process-wide resources, built once and overridable in tests."""
 
+import threading
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -37,22 +38,33 @@ def get_embedder(settings: Settings = Depends(get_settings)) -> Any:
     return _embedder(settings.embedding_local_files_only)
 
 
-@lru_cache(maxsize=16)
-def _load_store(index_dir: str, generation: str, embedder: Any) -> Any:
-    """One loaded index per generation, shared by both retrieval modes."""
-    from app.rag.index import FaissStore
-
-    return FaissStore.load(Path(index_dir), embedder.spec)
+# Each loaded index holds a copy in memory and a running search process.
+MAX_LOADED_INDEXES = 4
+_loaded: dict[str, tuple[Any, Any]] = {}  # index folder -> (store, embedder), latest used last
+_loaded_lock = threading.Lock()
 
 
-@lru_cache(maxsize=16)
 def _load_retriever(
     index_dir: str, generation: str, embedder: Any, mode: RetrievalMode = "vector"
 ) -> EvidenceSearcher:
-    """Cached per index generation, so a re-ingest is picked up on the next request."""
+    """Searches the current index generation. Both modes share one loaded index.
+
+    Only the latest generation of a corpus is kept, so a re-ingest is picked up on the
+    next request. A task still using the old one keeps it until it finishes; the old
+    search process then closes.
+    """
+    from app.rag.index import FaissStore
     from app.rag.retriever import Retriever
 
-    return Retriever(_load_store(index_dir, generation, embedder), embedder, mode=mode)
+    with _loaded_lock:
+        store, used = _loaded.get(index_dir, (None, None))
+        if store is None or store.generation != generation or used is not embedder:
+            store = FaissStore.load(Path(index_dir), embedder.spec)
+        _loaded.pop(index_dir, None)
+        _loaded[index_dir] = (store, embedder)
+        while len(_loaded) > MAX_LOADED_INDEXES:
+            del _loaded[next(iter(_loaded))]
+    return Retriever(store, embedder, mode=mode)
 
 
 def resolve_corpus(settings: Settings, name: str) -> CorpusPaths:

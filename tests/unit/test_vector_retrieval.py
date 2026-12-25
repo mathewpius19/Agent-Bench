@@ -253,26 +253,26 @@ def test_native_faiss_stays_out_of_model_process(retriever):
     assert "faiss" not in sys.modules
 
 
-def test_native_timeout_becomes_explicit_error(monkeypatch):
+def test_build_timeout_becomes_explicit_error(monkeypatch):
     import subprocess
 
-    from app.rag.index import _native
+    from app.rag.faiss_process import build_index
 
     def timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired("worker", 60)
 
-    monkeypatch.setattr("app.rag.index.subprocess.run", timeout)
+    monkeypatch.setattr("app.rag.faiss_process.subprocess.run", timeout)
     with pytest.raises(RuntimeError, match="deadline"):
-        _native("build", dimension=3, vectors=[])
+        build_index(np.zeros((0, 3), dtype=np.float32))
 
 
-def test_native_failure_does_not_expose_content(monkeypatch):
-    from app.rag.index import _native
+def test_build_failure_does_not_expose_content(monkeypatch):
+    from app.rag.faiss_process import build_index
 
     monkeypatch.setattr(
-        "app.rag.index.subprocess.run",
+        "app.rag.faiss_process.subprocess.run",
         lambda *args, **kwargs: SimpleNamespace(returncode=-6, stderr=b"private document"),
     )
     with pytest.raises(RuntimeError, match="exit code -6") as error:
-        _native("build", dimension=3, vectors=[])
+        build_index(np.zeros((0, 3), dtype=np.float32))
     assert "private document" not in str(error.value)

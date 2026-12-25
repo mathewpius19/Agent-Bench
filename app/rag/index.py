@@ -1,12 +1,9 @@
 """Exact cosine and hybrid retrieval with immutable local snapshots. Load trusted artifacts only."""
 
-import base64
 import hashlib
 import json
 import os
 import re
-import subprocess
-import sys
 import uuid
 from copy import deepcopy
 from importlib.metadata import version
@@ -16,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from app.rag.embeddings import EmbeddingSpec, normalized_vectors
+from app.rag.faiss_process import FaissWorker, build_index
 from app.rag.keyword_index import SETTINGS as KEYWORD_SETTINGS
 from app.rag.keyword_index import KeywordIndex
 
@@ -53,26 +51,6 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _native(action: str, **payload: Any) -> dict[str, Any]:
-    """One bounded native operation; never load FAISS into the PyTorch process."""
-    request = _json_bytes({"action": action, **payload})
-    try:
-        completed = subprocess.run(
-            [sys.executable, "-I", str(Path(__file__).with_name("faiss_worker.py"))],
-            input=request,
-            capture_output=True,
-            timeout=60,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("FAISS worker exceeded its 60-second deadline") from exc
-    if completed.returncode != 0:
-        # Avoid including query/document content from native diagnostics in errors.
-        raise RuntimeError(f"FAISS worker failed with exit code {completed.returncode}")
-    result: dict[str, Any] = json.loads(completed.stdout)
-    return result
-
-
 def validate_search(top_k: int, min_score: float | None) -> None:
     if type(top_k) is not int or not 1 <= top_k <= 1000:
         raise ValueError("top_k must be an integer between 1 and 1000")
@@ -86,7 +64,9 @@ class FaissStore:
     Rebuild the whole corpus to update/delete documents; no incremental mutation.
     """
 
-    _keyword_source: tuple[Path, dict[str, Any]]  # set by load(), read by `keyword`
+    # Set by load().
+    generation: str
+    _keyword_source: tuple[Path, dict[str, Any]]
 
     def __init__(
         self,
@@ -103,8 +83,8 @@ class FaissStore:
             raise ValueError("Keyword index must cover the same passages")
         self.spec = spec
         matrix = normalized_vectors(vectors, len(chunks), spec.dimension)
-        result = _native("build", dimension=spec.dimension, vectors=matrix.tolist())
-        self._index_bytes = base64.b64decode(result["index"], validate=True)
+        self._index_bytes = build_index(matrix)
+        self._worker = FaissWorker(self._index_bytes)
 
     @property
     def count(self) -> int:
@@ -138,12 +118,7 @@ class FaissStore:
         query = normalized_vectors(query_vector, 1, self.spec.dimension)
         if not self.count:
             return []
-        result = _native(
-            "search",
-            index=base64.b64encode(self._index_bytes).decode("ascii"),
-            query=query.tolist(),
-            top_k=min(top_k, self.count),
-        )
+        result = self._worker.search(query, min(top_k, self.count))
         results: list[dict[str, Any]] = []
         for raw_score, row in zip(result["scores"], result["rows"], strict=True):
             if row < 0:
@@ -168,13 +143,7 @@ class FaissStore:
             return []
         ids = [str(chunk["chunk_id"]) for chunk in self._chunks]
         keyword_rows = self.keyword.search(query, candidates, ids)
-        result = _native(
-            "search",
-            index=base64.b64encode(self._index_bytes).decode("ascii"),
-            query=vector.tolist(),
-            top_k=min(candidates, self.count),
-            score_rows=keyword_rows,
-        )
+        result = self._worker.search(vector, min(candidates, self.count), keyword_rows)
         scores = dict(zip(keyword_rows, result["row_scores"], strict=True))
         found = dict(zip(result["rows"], result["scores"], strict=True))
         scores.update(found)
@@ -263,7 +232,8 @@ class FaissStore:
         chunks = validate_chunks(json.loads(chunk_bytes))
         if len(chunks) != manifest.get("count"):
             raise ValueError("Manifest count mismatch")
-        inspection = _native("inspect", index=base64.b64encode(index_bytes).decode("ascii"))
+        worker = FaissWorker(index_bytes)
+        inspection = worker.details
         if inspection["dimension"] != expected_spec.dimension or inspection["count"] != len(chunks):
             raise ValueError("Index dimensions/count do not match metadata")
         if not inspection["normalized"]:
@@ -272,6 +242,8 @@ class FaissStore:
         instance._chunks = chunks
         instance.spec = expected_spec
         instance._index_bytes = index_bytes
+        instance._worker = worker
+        instance.generation = generation
         instance._keyword = None
         instance._keyword_source = (directory / f"{generation}.keyword.json", manifest)
         return instance
