@@ -33,6 +33,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("datasets", nargs="+", type=Path)
     parser.add_argument("--corpus", help="default: each case's corpus, else the dataset folder")
+    parser.add_argument("--mode", choices=["vector", "hybrid"], default=settings.retrieval_mode)
     parser.add_argument("--out", type=Path, help="write per-case results as JSON")
     args = parser.parse_args()
 
@@ -60,7 +61,7 @@ def main() -> None:
                     "documents_indexed": len({chunk_id.split(":")[0] for chunk_id in chunks}),
                     "passages": len(chunks),
                 }
-            retriever = _load_retriever(str(paths.index), generations[corpus], embedder)
+            retriever = _load_retriever(str(paths.index), generations[corpus], embedder, args.mode)
             query = " ".join(case.question.split()[:MAX_QUERY_WORDS])
             hits = retriever.search(query, top_k)
             # For each retrieved chunk, the indexes of the labels it contains.
@@ -99,7 +100,7 @@ def main() -> None:
         groups["exact-match" if row["exact_match"] else "ordinary"].append(row)
         groups[row["category"]].append(row)
     metrics = [f"{m}@{k}" for m in ("hit", "recall", "precision") for k in ks] + ["rr"]
-    print(f"top_k={top_k} index={generations} size={sizes}")
+    print(f"mode={args.mode} top_k={top_k} index={generations} size={sizes}")
     print("| group | n | " + " | ".join(m.replace("rr", "MRR") for m in metrics) + " |")
     print("|---|---|" + "---|" * len(metrics))
     order = {"all": 0, "exact-match": 1, "ordinary": 2}
@@ -117,6 +118,7 @@ def main() -> None:
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         report = {
+            "retrieval_mode": args.mode,
             "top_k": top_k,
             "index_generation": generations,
             "index_size": sizes,

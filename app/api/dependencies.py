@@ -11,6 +11,8 @@ from app.agents.common import EvidenceSearcher
 from app.core.config import Settings
 from app.llm.client import LLMClient, OllamaClient, OpenRouterClient
 from app.rag.corpus import CorpusPaths, corpus_paths
+from app.rag.index import IndexRebuildRequired
+from app.rag.retriever import RetrievalMode
 
 if TYPE_CHECKING:
     from app.evaluation.judges import Judge
@@ -36,12 +38,21 @@ def get_embedder(settings: Settings = Depends(get_settings)) -> Any:
 
 
 @lru_cache(maxsize=16)
-def _load_retriever(index_dir: str, generation: str, embedder: Any) -> EvidenceSearcher:
-    """Cached per index generation, so a re-ingest is picked up on the next request."""
+def _load_store(index_dir: str, generation: str, embedder: Any) -> Any:
+    """One loaded index per generation, shared by both retrieval modes."""
     from app.rag.index import FaissStore
+
+    return FaissStore.load(Path(index_dir), embedder.spec)
+
+
+@lru_cache(maxsize=16)
+def _load_retriever(
+    index_dir: str, generation: str, embedder: Any, mode: RetrievalMode = "vector"
+) -> EvidenceSearcher:
+    """Cached per index generation, so a re-ingest is picked up on the next request."""
     from app.rag.retriever import Retriever
 
-    return Retriever(FaissStore.load(Path(index_dir), embedder.spec), embedder)
+    return Retriever(_load_store(index_dir, generation, embedder), embedder, mode=mode)
 
 
 def resolve_corpus(settings: Settings, name: str) -> CorpusPaths:
@@ -63,7 +74,9 @@ def get_retriever_factory(
         paths = resolve_corpus(settings, corpus)
         try:
             generation = (paths.index / "CURRENT").read_text(encoding="utf-8").strip()
-            return _load_retriever(str(paths.index), generation, embedder)
+            return _load_retriever(str(paths.index), generation, embedder, settings.retrieval_mode)
+        except IndexRebuildRequired as exc:
+            raise HTTPException(status_code=503, detail=f"corpus {corpus!r}: {exc}") from exc
         except (FileNotFoundError, ValueError, OSError, RuntimeError, ImportError) as exc:
             raise HTTPException(status_code=503, detail=f"corpus {corpus!r} not indexed") from exc
 

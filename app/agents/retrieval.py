@@ -31,7 +31,10 @@ def make_retrieve_node(deps: NodeDeps) -> NodeFn:
         """
         try:
             with deps.tracer.span(
-                "retrieval_started", "retrieval_finished", top_k=deps.top_k
+                "retrieval_started",
+                "retrieval_finished",
+                top_k=deps.top_k,
+                retrieval_mode=getattr(deps.retriever, "mode", "vector"),
             ) as found:
                 query = " ".join(
                     state["question"].split(RETRY_MARKER, 1)[0].split()[:MAX_QUERY_WORDS]

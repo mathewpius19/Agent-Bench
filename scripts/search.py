@@ -16,13 +16,16 @@ def main() -> None:
     parser.add_argument("query")
     parser.add_argument("--corpus", default=settings.default_corpus)
     parser.add_argument("--top-k", type=int, default=5)
-    parser.add_argument("--min-score", type=float)
+    parser.add_argument("--min-score", type=float, help="vector mode only")
+    parser.add_argument("--mode", choices=["vector", "hybrid"], default=settings.retrieval_mode)
     parser.add_argument("--local-files-only", action="store_true")
     args = parser.parse_args()
     paths = corpus_paths(settings.corpora_dir, args.corpus)
     embedder = SentenceTransformerEmbedder(local_files_only=args.local_files_only)
     store = FaissStore.load(paths.index, embedder.spec)
-    result = Retriever(store, embedder).search(args.query, args.top_k, args.min_score)
+    result = Retriever(store, embedder, mode=args.mode).search(
+        args.query, args.top_k, args.min_score
+    )
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 

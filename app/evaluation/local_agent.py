@@ -40,6 +40,7 @@ class BaselineAgent:
             "prompt_version": ANSWER_PROMPT_VERSION,
             "rewrite_prompt_version": REWRITE_PROMPT_VERSION,
             "top_k": self.settings.retrieval_top_k,
+            "retrieval_mode": self.settings.retrieval_mode,
         }
 
     def retriever(self, corpus: str) -> EvidenceSearcher:
@@ -47,7 +48,9 @@ class BaselineAgent:
             paths = corpus_paths(self.settings.corpora_dir, corpus)
             generation = (paths.index / "CURRENT").read_text(encoding="utf-8").strip()
             embedder = _embedder(self.settings.embedding_local_files_only)
-            self._retrievers[corpus] = _load_retriever(str(paths.index), generation, embedder)
+            self._retrievers[corpus] = _load_retriever(
+                str(paths.index), generation, embedder, self.settings.retrieval_mode
+            )
         return self._retrievers[corpus]
 
     async def run(

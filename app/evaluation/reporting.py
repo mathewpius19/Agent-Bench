@@ -48,7 +48,8 @@ def render_run(manifest: dict[str, Any], records: list[dict[str, Any]]) -> str:
         "| | |",
         "|---|---|",
         f"| Agent | {agent.get('name')} · {agent.get('model')} · "
-        f"prompt {agent.get('prompt_version')} |",
+        f"prompt {agent.get('prompt_version')} · "
+        f"{agent.get('retrieval_mode', 'vector')} retrieval |",
         f"| Rule pack | `{manifest.get('rulepack')}` |",
         f"| Dataset | `{manifest['dataset']['path']}` · {m.cases} cases · "
         f"sha256 `{manifest['dataset']['sha256'][:12]}` |",
@@ -268,7 +269,9 @@ def render_comparison(
 
     def name(manifest: dict[str, Any]) -> str:
         agent = manifest.get("agent", {})
-        return f"{agent.get('name')} · {agent.get('model')}"
+        # Runs from before hybrid search did not record a mode: they were all vector.
+        mode = agent.get("retrieval_mode", "vector")
+        return f"{agent.get('name')} · {agent.get('model')} · {mode} retrieval"
 
     warnings = []
     if lm["dataset"]["sha256"] != rm["dataset"]["sha256"]:

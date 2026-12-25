@@ -120,6 +120,14 @@ are indexed, so an outdated or unapproved rule is never retrieved. Ingestion
 rejects a document without this header, and warns when two active documents look
 like versions of the same one.
 
+`RETRIEVAL_MODE=hybrid` adds BM25 keyword search to vector search and combines the
+two rankings, so exact codes and terms such as `C-CASH-03` are found too. The
+default is `vector`. Compare them without any model calls:
+
+```sh
+uv run python -m scripts.retrieval_eval datasets/accounting-close/core.jsonl --mode hybrid
+```
+
 Run an eval with the judge, 3 repeats per case:
 
 ```sh

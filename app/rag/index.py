@@ -1,4 +1,4 @@
-"""Exact cosine retrieval with immutable local snapshots. Load trusted artifacts only."""
+"""Exact cosine and hybrid retrieval with immutable local snapshots. Load trusted artifacts only."""
 
 import base64
 import hashlib
@@ -16,8 +16,15 @@ from typing import Any
 import numpy as np
 
 from app.rag.embeddings import EmbeddingSpec, normalized_vectors
+from app.rag.keyword_index import SETTINGS as KEYWORD_SETTINGS
+from app.rag.keyword_index import KeywordIndex
 
 Chunk = dict[str, str | int]
+RRF_K = 60
+
+
+class IndexRebuildRequired(ValueError):
+    """The saved index cannot serve hybrid search until the corpus is ingested again."""
 
 
 def validate_chunks(chunks: list[Chunk]) -> list[Chunk]:
@@ -79,8 +86,21 @@ class FaissStore:
     Rebuild the whole corpus to update/delete documents; no incremental mutation.
     """
 
-    def __init__(self, chunks: list[Chunk], vectors: Any, spec: EmbeddingSpec) -> None:
+    _keyword_source: tuple[Path, dict[str, Any]]  # set by load(), read by `keyword`
+
+    def __init__(
+        self,
+        chunks: list[Chunk],
+        vectors: Any,
+        spec: EmbeddingSpec,
+        keyword: KeywordIndex | None = None,
+    ) -> None:
         self._chunks = validate_chunks(chunks)
+        self._keyword: KeywordIndex | None = keyword or KeywordIndex(
+            [str(chunk["text"]) for chunk in self._chunks]
+        )
+        if self._keyword.count != len(self._chunks):
+            raise ValueError("Keyword index must cover the same passages")
         self.spec = spec
         matrix = normalized_vectors(vectors, len(chunks), spec.dimension)
         result = _native("build", dimension=spec.dimension, vectors=matrix.tolist())
@@ -89,6 +109,24 @@ class FaissStore:
     @property
     def count(self) -> int:
         return len(self._chunks)
+
+    @property
+    def keyword(self) -> KeywordIndex:
+        """Read from the snapshot on first use, so vector search never depends on it."""
+        if self._keyword is None:
+            path, manifest = self._keyword_source
+            if manifest["schema_version"] == 1:
+                raise IndexRebuildRequired("index has no keyword data; rebuild the index")
+            if manifest.get("keyword") != KEYWORD_SETTINGS:
+                raise IndexRebuildRequired("keyword settings changed; rebuild the index")
+            data = path.read_bytes() if path.is_file() else b""
+            if _sha(data) != manifest.get("keyword_sha256"):
+                raise IndexRebuildRequired("keyword index checksum mismatch; rebuild the index")
+            keyword = KeywordIndex.from_bytes(data)
+            if keyword.count != self.count:
+                raise IndexRebuildRequired("keyword index count mismatch; rebuild the index")
+            self._keyword = keyword
+        return self._keyword
 
     def search(
         self,
@@ -117,6 +155,46 @@ class FaissStore:
         results.sort(key=lambda item: (-item["score"], item["chunk_id"]))
         return results
 
+    def hybrid_search(self, query: str, query_vector: Any, candidates: int) -> list[dict[str, Any]]:
+        """Fuse the best `candidates` of vector and keyword search by reciprocal rank.
+
+        Each hit has its cosine similarity in "score" and is ordered by "fused_score":
+        the sum of 1 / (60 + rank) over the lists it appears in. "vector_rank" and
+        "keyword_rank" are None when that search did not return it.
+        """
+        validate_search(candidates, None)
+        vector = normalized_vectors(query_vector, 1, self.spec.dimension)
+        if not self.count:
+            return []
+        ids = [str(chunk["chunk_id"]) for chunk in self._chunks]
+        keyword_rows = self.keyword.search(query, candidates, ids)
+        result = _native(
+            "search",
+            index=base64.b64encode(self._index_bytes).decode("ascii"),
+            query=vector.tolist(),
+            top_k=min(candidates, self.count),
+            score_rows=keyword_rows,
+        )
+        scores = dict(zip(keyword_rows, result["row_scores"], strict=True))
+        found = dict(zip(result["rows"], result["scores"], strict=True))
+        scores.update(found)
+        vector_rows = sorted(found, key=lambda row: (-found[row], ids[row]))
+        ranks = [
+            {row: rank for rank, row in enumerate(rows, 1)} for rows in (vector_rows, keyword_rows)
+        ]
+        hits: list[dict[str, Any]] = [
+            {
+                **deepcopy(self._chunks[row]),
+                "score": float(np.clip(score, -1, 1)),
+                "fused_score": sum(1 / (RRF_K + r[row]) for r in ranks if row in r),
+                "vector_rank": ranks[0].get(row),
+                "keyword_rank": ranks[1].get(row),
+            }
+            for row, score in scores.items()
+        ]
+        hits.sort(key=lambda hit: (-hit["fused_score"], hit["chunk_id"]))
+        return hits
+
     def save(self, directory: Path) -> Path:
         """Write a generation, then atomically publish its manifest filename.
 
@@ -128,8 +206,9 @@ class FaissStore:
         generation = uuid.uuid4().hex
         index_bytes = self._index_bytes
         chunk_bytes = _json_bytes(self._chunks)
+        keyword_bytes = self.keyword.to_bytes()
         manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "libraries": {
                 name: version(name)
                 for name in ("faiss-cpu", "numpy", "sentence-transformers", "torch")
@@ -139,10 +218,13 @@ class FaissStore:
             "count": self.count,
             "index_sha256": _sha(index_bytes),
             "chunks_sha256": _sha(chunk_bytes),
+            "keyword": KEYWORD_SETTINGS,
+            "keyword_sha256": _sha(keyword_bytes),
         }
         artifacts = {
             f"{generation}.faiss": index_bytes,
             f"{generation}.chunks.json": chunk_bytes,
+            f"{generation}.keyword.json": keyword_bytes,
             f"{generation}.manifest.json": _json_bytes(manifest),
         }
         for filename, data in artifacts.items():
@@ -165,7 +247,10 @@ class FaissStore:
         if not re.fullmatch(r"[0-9a-f]{32}", generation):
             raise ValueError("Invalid snapshot pointer")
         manifest = json.loads((directory / f"{generation}.manifest.json").read_text("utf-8"))
-        if manifest.get("schema_version") != 1 or manifest.get("metric") != "cosine-inner-product":
+        if (
+            manifest.get("schema_version") not in (1, 2)
+            or manifest.get("metric") != "cosine-inner-product"
+        ):
             raise ValueError("Unsupported index manifest")
         if manifest.get("embedding") != expected_spec.to_dict():
             raise ValueError("Embedding configuration mismatch; rebuild the index")
@@ -187,4 +272,6 @@ class FaissStore:
         instance._chunks = chunks
         instance.spec = expected_spec
         instance._index_bytes = index_bytes
+        instance._keyword = None
+        instance._keyword_source = (directory / f"{generation}.keyword.json", manifest)
         return instance

@@ -33,6 +33,10 @@ def main() -> None:
             query = np.asarray(payload["query"], dtype=np.float32)
             scores, rows = index.search(query, payload["top_k"])
             result = {"scores": scores[0].tolist(), "rows": rows[0].tolist()}
+            # Cosine of passages another search found. They are scored, not ranked.
+            result["row_scores"] = [
+                float(index.reconstruct(row) @ query[0]) for row in payload.get("score_rows", [])
+            ]
         elif action == "inspect":
             vectors = index.reconstruct_n(0, index.ntotal)
             valid = bool(np.isfinite(vectors).all())

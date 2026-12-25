@@ -120,6 +120,7 @@ async def test_retrieve_converts_hits_and_traces_them() -> None:
     assert finished.attributes["chunk_ids"] == [CURRENT, LEGACY]
     assert finished.attributes["sources"] == ["payments.md", "payments-legacy-runbook.md"]
     assert finished.attributes["scores"] == [0.5084, 0.4656]
+    assert finished.attributes["retrieval_mode"] == "vector"
     assert finished.attributes["top_k"] == 5
 
 
