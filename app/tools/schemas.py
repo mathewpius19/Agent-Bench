@@ -51,7 +51,6 @@ class RunbookPassage(BaseModel):
     document_id: str
     source: str
     text: str
-    score: float
 
 
 class RunbookOutput(BaseModel):

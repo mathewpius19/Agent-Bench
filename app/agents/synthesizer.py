@@ -113,7 +113,7 @@ def make_synthesize_node(deps: NodeDeps) -> NodeFn:
         1. No evidence -> no model call. Return {"draft": {"answer": NO_EVIDENCE_ANSWER,
            "cited_chunk_ids": [], "insufficient_evidence": True}, "verification": None}.
         2. aliases = alias_evidence(evidence). Prompt evidence uses the alias as
-           chunk_id, plus text, source and score. Real IDs never reach the model.
+           chunk_id, plus text and source. Real IDs never reach the model.
         3. messages = build_answer_messages(question, prompt_evidence).
         4. Repair: if state has a draft AND a failed verification, append feedback with
            add_repair_feedback(messages, <previous draft as JSON>, <verification reasons>)
@@ -167,8 +167,7 @@ def make_synthesize_node(deps: NodeDeps) -> NodeFn:
         real_to_alias = {e["chunk_id"]: a for a, e in aliases.items()}
 
         prompt_evidence = [
-            {"chunk_id": a, "text": e["text"], "source": e["source"], "score": e["score"]}
-            for a, e in aliases.items()
+            {"chunk_id": a, "text": e["text"], "source": e["source"]} for a, e in aliases.items()
         ]
         messages = build_answer_messages(
             state["question"], prompt_evidence, state.get("conversation")

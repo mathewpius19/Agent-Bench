@@ -69,7 +69,6 @@ async def run_baseline_task(
                         "chunk_id": alias,
                         "text": str(hit["text"]),
                         "source": display_source(str(hit["source"]), docs_dir),
-                        "score": round(float(hit["score"]), 4),
                     }
                     for alias, hit in aliases.items()
                 ]

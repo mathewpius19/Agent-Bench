@@ -7,6 +7,7 @@ chunk is relevant when it contains a labelled quote from the same document
 precision@k = relevant chunks in the top k / k; hit@k = any relevant chunk in the
 top k; reciprocal rank of the first relevant chunk. Conversation follow-ups are
 skipped: the agent searches their rewritten question, not the text in the file.
+Cases tagged "exact-match" (codes, IDs, amounts) are also reported apart from the rest.
 
   uv run python -m scripts.retrieval_eval datasets/accounting-close/core.jsonl \
       datasets/accounting-close/holdout.jsonl [--out reports/retrieval.json]
@@ -24,7 +25,7 @@ from app.agents.common import MAX_QUERY_WORDS
 from app.api.dependencies import _embedder, _load_retriever
 from app.core.config import Settings
 from app.evaluation.dataset import load_dataset
-from app.rag.corpus import corpus_paths
+from app.rag.corpus import corpus_paths, load_chunk_texts
 
 
 def main() -> None:
@@ -42,6 +43,7 @@ def main() -> None:
 
     rows: list[dict[str, Any]] = []
     generations: dict[str, str] = {}
+    sizes: dict[str, dict[str, int]] = {}
     datasets: dict[str, str] = {}
     for path in args.datasets:
         dataset = load_dataset(path)
@@ -53,6 +55,11 @@ def main() -> None:
             paths = corpus_paths(settings.corpora_dir, corpus)
             if corpus not in generations:
                 generations[corpus] = (paths.index / "CURRENT").read_text("utf-8").strip()
+                chunks = load_chunk_texts(paths)[1]
+                sizes[corpus] = {
+                    "documents_indexed": len({chunk_id.split(":")[0] for chunk_id in chunks}),
+                    "passages": len(chunks),
+                }
             retriever = _load_retriever(str(paths.index), generations[corpus], embedder)
             query = " ".join(case.question.split()[:MAX_QUERY_WORDS])
             hits = retriever.search(query, top_k)
@@ -71,6 +78,7 @@ def main() -> None:
                 {
                     "case_id": case.case_id,
                     "category": case.category or "uncategorized",
+                    "exact_match": "exact-match" in case.tags,
                     "labels": len(case.evidence),
                     "first_relevant_rank": first,
                     "retrieved": [Path(str(h["source"])).name for h in hits],
@@ -88,12 +96,14 @@ def main() -> None:
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         groups["all"].append(row)
+        groups["exact-match" if row["exact_match"] else "ordinary"].append(row)
         groups[row["category"]].append(row)
     metrics = [f"{m}@{k}" for m in ("hit", "recall", "precision") for k in ks] + ["rr"]
-    print(f"top_k={top_k} index={generations}")
+    print(f"top_k={top_k} index={generations} size={sizes}")
     print("| group | n | " + " | ".join(m.replace("rr", "MRR") for m in metrics) + " |")
     print("|---|---|" + "---|" * len(metrics))
-    for name, group in sorted(groups.items(), key=lambda item: (item[0] != "all", item[0])):
+    order = {"all": 0, "exact-match": 1, "ordinary": 2}
+    for name, group in sorted(groups.items(), key=lambda item: (order.get(item[0], 3), item[0])):
         means = [sum(r[m] for r in group) / len(group) for m in metrics]
         print(f"| {name} | {len(group)} | " + " | ".join(f"{v:.1%}" for v in means) + " |")
     misses = [r for r in rows if r["first_relevant_rank"] != 1]
@@ -109,6 +119,7 @@ def main() -> None:
         report = {
             "top_k": top_k,
             "index_generation": generations,
+            "index_size": sizes,
             "datasets": datasets,
             "cases": rows,
         }

@@ -87,7 +87,7 @@ async def test_runbook_lookup_returns_passages_without_host_paths() -> None:
     assert result.status == "ok"
     passage = result.output["passages"][0]
     assert passage["source"] == "orders-triage-runbook.md"
-    assert passage["score"] == 0.7123
+    assert "score" not in passage  # the model reads this output
 
 
 async def test_runbook_lookup_without_index_is_a_structured_error() -> None:

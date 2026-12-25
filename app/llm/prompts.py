@@ -2,13 +2,13 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-ANSWER_PROMPT_VERSION = "answer-v5"
+ANSWER_PROMPT_VERSION = "answer-v6"
 
 ANSWER_SYSTEM_PROMPT = """You answer questions using only the evidence supplied in the user message.
 
 The user message is a JSON object with these fields:
 - "question": the question to answer.
-- "evidence": a list of chunks, each with "chunk_id", "text", and optional metadata such as "source" and "score".
+- "evidence": a list of chunks, each with "chunk_id", "text", and optional metadata such as "source".
 - "conversation" (only in a conversation): earlier questions in this session, oldest first, each with "question_number", "question", "status" and "answer".
 
 Rules:
