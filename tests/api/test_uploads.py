@@ -1,4 +1,4 @@
-"""AI-written tests for corpus and rule pack uploads (fake embedder, real FAISS)."""
+"""Tests for corpus and rule pack uploads (fake embedder, real FAISS)."""
 
 import hashlib
 import json

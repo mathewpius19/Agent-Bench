@@ -1,4 +1,4 @@
-"""Per-task usage totals from recorded model calls. AI-written at the learner's request.
+"""Per-task usage totals from recorded model calls.
 
 A total is None if any call did not report that value: summing only the known
 calls would understate real usage and cost.

@@ -1,4 +1,4 @@
-"""Allowlisted tool registry. AI-written at the learner's request.
+"""Allowlisted tool registry.
 
 `execute()` never raises. Every outcome, including bad arguments and crashes,
 comes back as a ToolResult the ReAct loop can show the model. Call budgets

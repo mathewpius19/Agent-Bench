@@ -1,4 +1,4 @@
-"""AI-written tests for per-task usage totals."""
+"""Tests for per-task usage totals."""
 
 from app.llm.client import LLMResponse
 from app.llm.usage import UsageTotals

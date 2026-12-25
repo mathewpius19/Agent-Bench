@@ -1,6 +1,6 @@
 """Build the EvalSubject a rule inspects from one task response and its trace.
 
-AI-written plumbing. Where each field comes from:
+Where each field comes from:
   status, answer, insufficient_evidence, latency_ms, cost_usd  <- TaskResponse
   cited_sources                                               <- TaskResponse.citations[].source
   retrieved_sources (rank order)                              <- trace retrieval_finished.sources

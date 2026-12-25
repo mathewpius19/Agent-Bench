@@ -1,4 +1,4 @@
-"""Aggregate eval results into the numbers the report shows. AI-written at the learner's request.
+"""Aggregate eval results into the numbers the report shows.
 
 Pass policy: a run passes when no critical or major check failed. Minor checks
 (latency, cost budgets) are reported but never fail a run. A runner error fails.

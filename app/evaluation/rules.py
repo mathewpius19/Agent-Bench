@@ -4,10 +4,6 @@ Shared by offline evals and the runtime scenario guard. Rules here are generic
 primitives (text, numbers, provenance, behavior, budget). Domain knowledge
 lives in uploaded rule packs, not in this code.
 
-Learner-owned. The types, the registry and the five example rules marked
-"AI-written example" are a contract; `evaluate`, `extract_amounts` and the
-rules raising NotImplementedError are yours.
-
 A check is a dict, e.g. {"rule": "contains_fact", "any_of": ["two"]}.
 Optional "severity" overrides the rule's default.
 """
@@ -23,7 +19,7 @@ Severity = Literal["critical", "major", "minor"]
 SEVERITIES: tuple[Severity, ...] = ("critical", "major", "minor")
 
 # A money amount or plain number, written to skip digits inside identifiers.
-# AI-written at the learner's request; see extract_amounts for the cases.
+# See extract_amounts for the cases.
 AMOUNT_PATTERN = re.compile(
     r"""
     (?<![A-Za-z0-9#.,\-])           # not glued to a letter, digit, #, -, . or ,
@@ -130,7 +126,7 @@ _MONTH_AFTER = re.compile(rf"(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH}\b", re.IGNOREC
 
 
 def _is_not_an_amount(text: str, match: re.Match[str]) -> bool:
-    """List markers and calendar days, which look like bare integers. AI-written.
+    """List markers and calendar days, which look like bare integers.
 
     "1. Stale item" / "2) Duplicate" at a line start, "include: 1) An item" inline,
     and the day in "October 31, 2026" or "31 October".
@@ -162,7 +158,7 @@ _INLINE_STEP = re.compile(r"(?:^|[:.;!?]\s+)(\d{1,2})\.\s+[A-Z]")
 
 
 def _is_inline_step(text: str, match: re.Match[str]) -> bool:
-    """A numbered step written inline. AI-written.
+    """A numbered step written inline.
 
     It must be part of a counted sequence: "1." starts one, and "n." needs an
     inline "n-1." earlier, so "Threshold: 60. Items" stays an amount.
@@ -205,7 +201,7 @@ def extract_amounts(text: str) -> list[Decimal]:
     return amounts
 
 
-# --- AI-written example rules: the pattern to follow -------------------------
+# --- Example rules: the pattern to follow ------------------------------------
 
 
 @rule("status", severity="critical")
@@ -240,7 +236,7 @@ def _max_cost(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
     return s.cost_usd <= params["value"], f"${s.cost_usd:.6f} vs limit ${params['value']}"
 
 
-# --- Learner rules ------------------------------------------------------------
+# --- Rules --------------------------------------------------------------------
 
 
 def _has_phrase(phrase: str, text: str) -> bool:
@@ -277,7 +273,7 @@ def _contains_fact(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
 
 @rule("understood_as")
 def _understood_as(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
-    """A conversation's follow-up was resolved correctly. AI-written.
+    """A conversation's follow-up was resolved correctly.
 
     Checks the question the task ran on (the rewrite of a follow-up): every phrase
     in params["all_of"], at least one of params["any_of"] if given, and none of
@@ -384,7 +380,7 @@ def _numbers_traceable(params: dict[str, Any], s: EvalSubject) -> tuple[bool, st
 
 
 def _numbers_in(value: Any) -> list[Decimal]:
-    """Every number inside a tool output, however deeply nested. AI-written helper."""
+    """Every number inside a tool output, however deeply nested."""
     if isinstance(value, bool):  # bool is a subclass of int; True is not the amount 1
         return []
     if isinstance(value, int | float):

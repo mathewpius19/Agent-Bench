@@ -84,7 +84,7 @@ def add_repair_feedback(
 ) -> list[dict[str, str]]:
     """Append the failed answer and the verifier's reasons, asking for a corrected answer.
 
-    AI-written. The system prompt is unchanged, so the same rules still apply.
+    The system prompt is unchanged, so the same rules still apply.
     The previous answer goes in as the assistant turn it was; reasons are plain
     verifier output, never document text, so no untrusted content is added.
     """
@@ -148,7 +148,7 @@ def build_tool_messages(
     tool_calls: Sequence[Mapping[str, Any]],
     tools: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, str]]:
-    """Messages for one ReAct decision step. AI-written.
+    """Messages for one ReAct decision step.
 
     Evidence is shown by source and text only: the decision needs content, not IDs.
     Previous calls are numbered so the model can tell what it already tried.
@@ -210,7 +210,7 @@ REWRITE_SCHEMA: dict[str, object] = {
 def build_rewrite_messages(
     follow_up: str, conversation: list[dict[str, Any]]
 ) -> list[dict[str, str]]:
-    """Messages that rewrite a follow-up with the conversation's earlier turns. AI-written."""
+    """Messages that rewrite a follow-up with the conversation's earlier turns."""
     return [
         {"role": "system", "content": REWRITE_SYSTEM_PROMPT},
         {

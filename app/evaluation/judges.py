@@ -1,6 +1,6 @@
 """LLM-as-judge for eval runs: the semantic checks deterministic rules cannot make.
 
-AI-written at the learner's request. The code knows nothing about any domain.
+The code knows nothing about any domain.
 What "a good answer" means for a team comes from that team's guide,
 judge_guides/<team>/team.md (team = corpus name), which the team manager
 approves and grows with lessons from reviewed cases.

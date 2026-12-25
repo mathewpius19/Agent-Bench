@@ -1,4 +1,4 @@
-"""AI-written tests for the eval pipeline: dataset -> plan -> subject -> run -> metrics -> report.
+"""Tests for the eval pipeline: dataset -> plan -> subject -> run -> metrics -> report.
 
 A fake agent stands in for the model, so these run offline in milliseconds.
 """

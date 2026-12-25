@@ -1,6 +1,5 @@
 """Trace storage: one JSONL file per trace.
 
-Learner-owned. The signatures are an AI-written contract; the bodies are yours.
 Local files suit a single-instance demo; hosted use needs shared storage.
 """
 

@@ -1,4 +1,4 @@
-"""AI-provided test cases; learner owns route and supervisor_node."""
+"""Tests for route and supervisor_node."""
 
 from typing import Any
 

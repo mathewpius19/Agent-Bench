@@ -1,8 +1,5 @@
 """Verify node: check a draft against the evidence before it can be returned.
 
-Learner-owned. The constants and the node factory are an AI-written contract;
-`verify_draft` is yours.
-
 This runs at request time, before the answer leaves the system. It reuses the
 same rule engine as the offline evals (numbers_traceable), so the check that
 scores a run in evals is the check that blocks a bad answer live.

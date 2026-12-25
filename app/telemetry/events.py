@@ -18,7 +18,7 @@ EventName = Literal[
     "tool_call_started",
     "tool_call_finished",
     "verification_result",
-    # AI-written: the LLM judge reviewing an answer (app/evaluation/review.py).
+    # The LLM judge reviewing an answer (app/evaluation/review.py).
     "judge_started",
     "judge_finished",
 ]

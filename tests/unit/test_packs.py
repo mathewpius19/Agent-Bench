@@ -1,4 +1,4 @@
-"""AI-written tests for rule pack parsing, validation and versioned storage."""
+"""Tests for rule pack parsing, validation and versioned storage."""
 
 import json
 from pathlib import Path

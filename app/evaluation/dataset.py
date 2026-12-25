@@ -1,4 +1,4 @@
-"""Eval datasets: JSONL cases validated before any model call. AI-written plumbing.
+"""Eval datasets: JSONL cases validated before any model call.
 
 A case line:
   {"case_id": "eng-001", "category": "grounded-qa", "question": "...",

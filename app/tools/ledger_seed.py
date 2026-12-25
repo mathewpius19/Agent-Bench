@@ -1,7 +1,7 @@
 # ruff: noqa: E501  (scenario tables read best one row per line)
 """Build the demo ledger: a small, deterministic SQLite general ledger and bank feed.
 
-AI-written at the learner's request. Rebuilding always produces identical data
+Rebuilding always produces identical data
 (fixed seed, fixed scenario rows), so eval cases can assert exact amounts.
 
 Money is stored as integer cents. Signs follow the books: a debit to cash or an

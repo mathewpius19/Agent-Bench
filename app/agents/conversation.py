@@ -1,4 +1,4 @@
-"""Conversations: earlier turns carried into the next question. AI-written.
+"""Conversations: earlier turns carried into the next question.
 
 Used by the task API and the eval runner, so evals test what users get.
 

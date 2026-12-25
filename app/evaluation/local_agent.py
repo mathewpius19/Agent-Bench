@@ -1,8 +1,4 @@
-"""In-process agent for eval runs: the same pipeline as POST /v1/tasks, no HTTP.
-
-AI-written plumbing. When the LangGraph agent exists, add a second class with
-the same `run()` so both can be evaluated and compared on one dataset.
-"""
+"""In-process agent for eval runs: the same pipeline as POST /v1/tasks, no HTTP."""
 
 from pathlib import Path
 from typing import Any

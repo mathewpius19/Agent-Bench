@@ -1,8 +1,4 @@
-"""Validate the model's answer against the evidence it was given.
-
-Learner-owned. The types and the function signature are an AI-written contract
-so the API can be wired up; the body of `parse_grounded_answer` is yours.
-"""
+"""Validate the model's answer against the evidence it was given."""
 
 import json
 import re
@@ -155,7 +151,6 @@ def make_synthesize_node(deps: NodeDeps) -> NodeFn:
             # Feedback alone did not stop the model citing a superseded chunk it could
             # still see (eval eng-015, 3 of 3 runs). On the repair pass, remove those
             # chunks from what the model is shown, so it cannot cite them again.
-            # Added by AI at the learner's request.
             evidence = [e for e in evidence if not is_superseded(e["text"])]
             if not evidence:
                 return {

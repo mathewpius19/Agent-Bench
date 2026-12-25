@@ -1,4 +1,4 @@
-"""AI-written tests for the demo ledger and its read-only accounting tools.
+"""Tests for the demo ledger and its read-only accounting tools.
 
 Each scenario in app/tools/ledger_seed.py is asserted to the cent, so the
 accounting eval cases can rely on these exact figures.

@@ -1,4 +1,4 @@
-"""MCP server over the real protocol (FastMCP in-memory client). AI-written."""
+"""MCP server over the real protocol (FastMCP in-memory client)."""
 
 import json
 from pathlib import Path

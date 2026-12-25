@@ -1,8 +1,4 @@
-"""Single-agent RAG baseline: retrieve, prompt, generate, validate.
-
-AI-written plumbing at the learner's request. The LangGraph nodes can reuse
-these steps later; the validation step calls the learner's synthesizer.
-"""
+"""Single-agent RAG baseline: retrieve, prompt, generate, validate."""
 
 import asyncio
 import time

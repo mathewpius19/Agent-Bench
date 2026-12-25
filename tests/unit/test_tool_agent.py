@@ -1,4 +1,4 @@
-"""AI-provided test cases; learner owns parse_tool_decision and the tools node.
+"""Tests for parse_tool_decision and the tools node.
 
 The model is scripted; the tools are the real registry with deterministic mock
 fixtures (app/tools/mock_metrics.py), so every output below is exact.

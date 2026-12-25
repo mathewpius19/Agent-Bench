@@ -1,4 +1,4 @@
-"""Render a run (or a comparison of two runs) as Markdown. AI-written at the learner's request."""
+"""Render a run (or a comparison of two runs) as Markdown."""
 
 from typing import Any
 

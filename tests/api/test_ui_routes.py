@@ -1,4 +1,4 @@
-"""Routes behind the web UI: task streaming, trace list, ledger views. AI-written."""
+"""Routes behind the web UI: task streaming, trace list, ledger views."""
 
 import json
 from collections.abc import Iterator

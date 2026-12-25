@@ -1,4 +1,4 @@
-"""AI-provided test cases; learner owns merge_evidence."""
+"""Tests for merge_evidence."""
 
 import copy
 

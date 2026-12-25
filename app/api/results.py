@@ -1,6 +1,6 @@
 """Saved task results: the answer and the judge's review, keyed by trace_id.
 
-AI-written. Traces hold identifiers and numbers only, never content. A result holds
+Traces hold identifiers and numbers only, never content. A result holds
 the content (answer, the judge's claims, expectations and remarks), so it is kept
 in its own directory next to the traces and read only through admin routes.
 With a retry, the final result is saved under every attempt's trace_id, so either

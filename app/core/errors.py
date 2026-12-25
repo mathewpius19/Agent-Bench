@@ -1,4 +1,1 @@
-"""Learner-owned module.
-
-TODO: Define typed failures and their HTTP mappings.
-"""
+"""TODO: Define typed failures and their HTTP mappings."""

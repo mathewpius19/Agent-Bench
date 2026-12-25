@@ -1,7 +1,4 @@
-"""AI-provided test cases; learner owns sanitize_attributes, Tracer and TraceStore.
-
-These fail with NotImplementedError until you implement them.
-"""
+"""Tests for sanitize_attributes, Tracer and TraceStore."""
 
 import asyncio
 import copy

@@ -1,4 +1,4 @@
-"""Read-only runbook lookup over the indexed corpus. AI-written at the learner's request."""
+"""Read-only runbook lookup over the indexed corpus."""
 
 from pathlib import Path
 from typing import Any, Protocol

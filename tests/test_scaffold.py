@@ -1,4 +1,4 @@
-"""AI-generated smoke tests for app wiring.
+"""Smoke tests for app wiring.
 
 Each test sets every dependency it relies on, so results never depend on a local .env.
 """

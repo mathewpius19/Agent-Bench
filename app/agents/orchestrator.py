@@ -1,6 +1,6 @@
 """Run one task through the LangGraph agent and turn the final state into a TaskResponse.
 
-AI-written plumbing around the learner's graph and nodes. Responsibilities:
+Responsibilities:
   - build NodeDeps and the nodes for this task
   - wrap every worker node in a graph_node trace span (node name, route, step)
   - enforce the task deadline and LangGraph's recursion backstop
