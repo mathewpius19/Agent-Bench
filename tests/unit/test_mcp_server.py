@@ -100,6 +100,7 @@ async def test_every_call_is_audited(client: Client, tmp_path: Path) -> None:  #
 async def test_policies_are_resources(client: Client) -> None:  # type: ignore[type-arg]
     async with client:
         uris = {str(r.uri) for r in await client.list_resources()}
+        assert not [u for u in uris if u.endswith(("policy-2023", "policy-2024", "draft-v4"))]
         policy = await client.read_resource("agentbench://policies/cash-reconciliation-policy")
     assert "agentbench://policies/ap-inbox-memo" in uris
     assert "60 days" in policy[0].text  # type: ignore[union-attr]

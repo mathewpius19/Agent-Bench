@@ -33,6 +33,8 @@ ALLOWED_ATTRIBUTES = frozenset(
         "output_tokens",
         "cost_usd",
         "top_k",
+        "retrieval_mode",
+        "rerank",
         "chunk_ids",
         "scores",
         "tool",

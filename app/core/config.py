@@ -46,6 +46,12 @@ class Settings(BaseSettings):
 
     # Retrieval
     retrieval_top_k: int = 5
+    # "vector" searches by meaning. "hybrid" adds keyword search (BM25), so exact codes
+    # and terms are found too. Read at startup: restart the server to change it.
+    retrieval_mode: Literal["vector", "hybrid"] = "hybrid"
+    # Reorder the candidates with a local cross-encoder before the top_k cut. Finds more
+    # of the right passages; adds about 0.2 s per search on a laptop CPU.
+    rerank: bool = True
     embedding_local_files_only: bool = False
 
     # Model provider: "ollama" for local development, "openrouter" for hosted use.

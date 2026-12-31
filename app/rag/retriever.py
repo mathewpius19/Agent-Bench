@@ -1,11 +1,15 @@
 """Retrieve scored evidence with source metadata and optional reranking."""
 
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import numpy as np
 
 from app.rag.embeddings import Embedder
 from app.rag.index import Chunk, FaissStore, validate_chunks, validate_search
+from app.rag.keyword_index import KeywordIndex
+
+RetrievalMode = Literal["vector", "hybrid"]
+CANDIDATES = 20  # taken from each search before the lists are combined or reranked
 
 
 class Reranker(Protocol):
@@ -20,18 +24,27 @@ class Retriever:
         store: FaissStore,
         embedder: Embedder,
         reranker: Reranker | None = None,
+        mode: RetrievalMode = "vector",
     ) -> None:
         if store.spec != embedder.spec:
             raise ValueError("Query embedder must match indexed model and revision")
         self.store = store
         self.embedder = embedder
         self.reranker = reranker
+        self.mode = mode
+        if mode == "hybrid":
+            _ = store.keyword  # an index without keyword data fails here, not on a search
 
     @classmethod
-    def build(cls, chunks: list[Chunk], embedder: Embedder) -> "Retriever":
+    def build(
+        cls, chunks: list[Chunk], embedder: Embedder, mode: RetrievalMode = "vector"
+    ) -> "Retriever":
         records = validate_chunks(chunks)
-        vectors = embedder.encode([str(record["text"]) for record in records])
-        return cls(FaissStore(records, vectors, embedder.spec), embedder)
+        # "search_text" is what both searches index when it differs from the stored text.
+        texts = [str(record.pop("search_text", record["text"])) for record in records]
+        vectors = embedder.encode(texts)
+        store = FaissStore(records, vectors, embedder.spec, KeywordIndex(texts))
+        return cls(store, embedder, mode=mode)
 
     def search(
         self,
@@ -45,13 +58,25 @@ class Retriever:
         if not query.strip():
             raise ValueError("query must not be blank")
         validate_search(top_k, min_score)
-        fetch_k = candidate_k if candidate_k is not None else top_k
+        hybrid = self.mode == "hybrid"
+        if hybrid and min_score is not None:
+            raise ValueError(
+                "min_score is not supported in hybrid mode: it would drop keyword matches"
+            )
+        fetch_k = candidate_k
+        if fetch_k is None:
+            fetch_k = top_k if self.reranker is None else max(CANDIDATES, top_k)
         validate_search(fetch_k, None)
         if fetch_k < top_k:
             raise ValueError("candidate_k must be at least top_k")
         if not self.store.count:
             return []
-        evidence = self.store.search(self.embedder.encode([query]), fetch_k, min_score)
+        vector = self.embedder.encode([query])
+        evidence = (
+            self.store.hybrid_search(query, vector, max(CANDIDATES, fetch_k))
+            if hybrid
+            else self.store.search(vector, fetch_k, min_score)
+        )
         if self.reranker is not None and evidence:
             scores = self.reranker.score(query, [str(item["text"]) for item in evidence])
             if len(scores) != len(evidence) or not np.isfinite(scores).all():

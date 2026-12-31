@@ -1,5 +1,6 @@
 # Chart of accounts (close scope)
 
+Status: active
 Revision: close-v1
 
 1010 Cash - Operating: main operating bank account. Owner: Treasury.

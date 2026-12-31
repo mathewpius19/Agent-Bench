@@ -1,5 +1,6 @@
 # Vendor integration notes
 
+Status: active
 Revision: demo-v1
 
 The vendor sandbox environment resets every Sunday at 02:00 UTC. Test orders

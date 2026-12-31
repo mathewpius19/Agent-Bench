@@ -53,7 +53,13 @@ async def run_baseline_task(
 
     try:
         async with asyncio.timeout(timeout_seconds):
-            with tracer.span("retrieval_started", "retrieval_finished", top_k=top_k) as found:
+            with tracer.span(
+                "retrieval_started",
+                "retrieval_finished",
+                top_k=top_k,
+                retrieval_mode=getattr(retriever, "mode", "vector"),
+                rerank=getattr(retriever, "reranker", None) is not None,
+            ) as found:
                 # A judge retry searches the question and remarks (see RETRY_MARKER).
                 query = " ".join(question.split(RETRY_MARKER, 1)[0].split()[:MAX_QUERY_WORDS])
                 hits = await asyncio.to_thread(retriever.search, query, top_k)
@@ -69,7 +75,6 @@ async def run_baseline_task(
                         "chunk_id": alias,
                         "text": str(hit["text"]),
                         "source": display_source(str(hit["source"]), docs_dir),
-                        "score": round(float(hit["score"]), 4),
                     }
                     for alias, hit in aliases.items()
                 ]

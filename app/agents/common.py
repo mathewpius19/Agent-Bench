@@ -7,9 +7,11 @@ from typing import Any, Protocol
 
 NO_EVIDENCE_ANSWER = "The indexed documents contain no passages relevant to this question."
 
-# A document can mark itself superseded with a header line like
-# "Status: superseded by the payments service document". Matched per chunk text.
-SUPERSEDED_PATTERN = re.compile(r"^\s*status:\s*superseded\b", re.IGNORECASE | re.MULTILINE)
+# A second check: only active documents are indexed (app/rag/corpus.py build_index).
+# Matches a "Status: superseded by ..." or "Status: draft" header line in a passage.
+SUPERSEDED_PATTERN = re.compile(
+    r"^\s*status:\s*(?:superseded|draft)\b", re.IGNORECASE | re.MULTILINE
+)
 
 
 # with_feedback (app/evaluation/review.py) writes a retry as the question, the judge's

@@ -1,5 +1,6 @@
 # Cash reconciliation policy
 
+Status: active
 Revision: close-v3
 Owner: Controller
 

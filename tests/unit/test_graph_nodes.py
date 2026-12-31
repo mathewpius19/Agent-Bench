@@ -120,6 +120,7 @@ async def test_retrieve_converts_hits_and_traces_them() -> None:
     assert finished.attributes["chunk_ids"] == [CURRENT, LEGACY]
     assert finished.attributes["sources"] == ["payments.md", "payments-legacy-runbook.md"]
     assert finished.attributes["scores"] == [0.5084, 0.4656]
+    assert finished.attributes["retrieval_mode"] == "vector"
     assert finished.attributes["top_k"] == 5
 
 
@@ -201,7 +202,7 @@ async def test_synthesize_traces_the_model_call() -> None:
     finished = d.tracer.events[-1]
     assert finished.event == "model_call_finished" and finished.status == "ok"
     assert finished.attributes["model"] == "fake-model"
-    assert finished.attributes["prompt_version"] == "answer-v5"
+    assert finished.attributes["prompt_version"] == "answer-v6"
     assert (finished.attributes["input_tokens"], finished.attributes["output_tokens"]) == (500, 30)
 
 

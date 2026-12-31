@@ -1,5 +1,6 @@
 # Month-end close calendar
 
+Status: active
 Revision: close-v2
 
 Business day 1: accounts payable cutoff. Invoices received after cutoff are

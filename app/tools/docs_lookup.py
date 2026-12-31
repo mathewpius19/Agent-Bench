@@ -19,7 +19,6 @@ def lookup_runbook(args: RunbookInput, retriever: EvidenceSearcher) -> RunbookOu
                 document_id=str(hit["document_id"]),
                 source=Path(str(hit["source"])).name,
                 text=str(hit["text"]),
-                score=round(float(hit["score"]), 4),
             )
             for hit in hits
         ]

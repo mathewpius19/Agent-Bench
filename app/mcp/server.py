@@ -31,7 +31,7 @@ from mcp.types import ToolAnnotations
 from pydantic import PrivateAttr
 
 from app.core.config import Settings
-from app.rag.corpus import corpus_paths
+from app.rag.corpus import HEADER_PATTERN, corpus_paths
 from app.tools.registry import TOOL_SETS, ToolContext, ToolRegistry, ToolSpec
 
 TOOLSET = "accounting-close"
@@ -110,6 +110,9 @@ def build_server(settings: Settings | None = None, audit_log: Path | None = None
     docs = corpus_paths(settings.corpora_dir, TOOLSET).docs
     for doc in sorted(docs.glob("*.md")):
         text = doc.read_text(encoding="utf-8")
+        header = HEADER_PATTERN.match(text)
+        if header is None or header["status"] != "active":
+            continue  # drafts and superseded documents are not served
         server.add_resource(
             TextResource(
                 uri=f"agentbench://policies/{doc.stem}",  # type: ignore[arg-type]

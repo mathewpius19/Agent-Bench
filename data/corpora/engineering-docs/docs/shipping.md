@@ -1,5 +1,6 @@
 # Shipping service
 
+Status: active
 Revision: demo-v1
 
 The shipping service calls the carrier API with a 5-second timeout. Label

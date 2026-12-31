@@ -48,7 +48,9 @@ def render_run(manifest: dict[str, Any], records: list[dict[str, Any]]) -> str:
         "| | |",
         "|---|---|",
         f"| Agent | {agent.get('name')} · {agent.get('model')} · "
-        f"prompt {agent.get('prompt_version')} |",
+        f"prompt {agent.get('prompt_version')} · "
+        f"{agent.get('retrieval_mode', 'vector')} retrieval"
+        f" · reranker {'on' if agent.get('rerank') else 'off'} |",
         f"| Rule pack | `{manifest.get('rulepack')}` |",
         f"| Dataset | `{manifest['dataset']['path']}` · {m.cases} cases · "
         f"sha256 `{manifest['dataset']['sha256'][:12]}` |",
@@ -268,7 +270,10 @@ def render_comparison(
 
     def name(manifest: dict[str, Any]) -> str:
         agent = manifest.get("agent", {})
-        return f"{agent.get('name')} · {agent.get('model')}"
+        # Runs that did not record these settings were all vector with no reranker.
+        mode = agent.get("retrieval_mode", "vector")
+        rerank = "on" if agent.get("rerank") else "off"
+        return f"{agent.get('name')} · {agent.get('model')} · {mode} retrieval · reranker {rerank}"
 
     warnings = []
     if lm["dataset"]["sha256"] != rm["dataset"]["sha256"]:

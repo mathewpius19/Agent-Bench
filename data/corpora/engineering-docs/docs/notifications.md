@@ -1,5 +1,6 @@
 # Notifications service
 
+Status: active
 Revision: demo-v1
 
 The notifications service sends order emails and SMS messages. Failed sends

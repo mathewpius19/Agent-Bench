@@ -10,7 +10,9 @@ from typing import Any
 import pytest
 
 from app.api.schemas import Citation, TaskResponse, Usage, Verification
+from app.core.config import Settings
 from app.evaluation.dataset import DatasetError, load_dataset, plan_cases
+from app.evaluation.local_agent import BaselineAgent
 from app.evaluation.metrics import compute, run_passed
 from app.evaluation.packs import parse_pack
 from app.evaluation.reporting import render_comparison, render_run
@@ -354,3 +356,23 @@ async def test_report_and_comparison_render(tmp_path: Path) -> None:
     comparison = render_comparison((manifest, records), (manifest, records))
     assert "No case changed outcome." in comparison
     assert "Datasets differ" not in comparison
+
+
+def test_reports_name_the_retrieval_mode_and_reranker(tmp_path: Path) -> None:
+    def run(**settings: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        agent = BaselineAgent(Settings(llm_provider="ollama", llm_model="m", **settings))
+        manifest = {
+            "run_id": "eval_x",
+            "agent": agent.description,
+            "dataset": {"path": "d", "sha256": "0" * 64},
+            "corpus": {"name": "c", "generation": "g"},
+        }
+        return manifest, [record("a", ("status", "critical", True))]
+
+    a = run(retrieval_mode="vector", rerank=False, _env_file=None)
+    b = run(retrieval_mode="hybrid", rerank=True, _env_file=None)
+    assert "vector retrieval · reranker off |" in render_run(*a)
+    assert "hybrid retrieval · reranker on |" in render_run(*b)
+    comparison = render_comparison(a, b)
+    assert "- **A:** baseline · m · vector retrieval · reranker off" in comparison
+    assert "- **B:** baseline · m · hybrid retrieval · reranker on" in comparison

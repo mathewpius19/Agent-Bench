@@ -1,5 +1,6 @@
 """Process-wide resources, built once and overridable in tests."""
 
+import threading
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -11,6 +12,8 @@ from app.agents.common import EvidenceSearcher
 from app.core.config import Settings
 from app.llm.client import LLMClient, OllamaClient, OpenRouterClient
 from app.rag.corpus import CorpusPaths, corpus_paths
+from app.rag.index import IndexRebuildRequired
+from app.rag.retriever import RetrievalMode
 
 if TYPE_CHECKING:
     from app.evaluation.judges import Judge
@@ -35,13 +38,44 @@ def get_embedder(settings: Settings = Depends(get_settings)) -> Any:
     return _embedder(settings.embedding_local_files_only)
 
 
-@lru_cache(maxsize=16)
-def _load_retriever(index_dir: str, generation: str, embedder: Any) -> EvidenceSearcher:
-    """Cached per index generation, so a re-ingest is picked up on the next request."""
+@lru_cache(maxsize=1)
+def _reranker(local_files_only: bool) -> Any:
+    from app.rag.reranker import CrossEncoderReranker
+
+    return CrossEncoderReranker(local_files_only=local_files_only)
+
+
+# Each loaded index holds a copy in memory and a running search process.
+MAX_LOADED_INDEXES = 4
+_loaded: dict[str, tuple[Any, Any]] = {}  # index folder -> (store, embedder), latest used last
+_loaded_lock = threading.Lock()
+
+
+def _load_retriever(
+    index_dir: str,
+    generation: str,
+    embedder: Any,
+    mode: RetrievalMode = "vector",
+    reranker: Any = None,
+) -> EvidenceSearcher:
+    """Searches the current index generation. Both modes share one loaded index.
+
+    Only the latest generation of a corpus is kept, so a re-ingest is picked up on the
+    next request. A task still using the old one keeps it until it finishes; the old
+    search process then closes.
+    """
     from app.rag.index import FaissStore
     from app.rag.retriever import Retriever
 
-    return Retriever(FaissStore.load(Path(index_dir), embedder.spec), embedder)
+    with _loaded_lock:
+        store, used = _loaded.get(index_dir, (None, None))
+        if store is None or store.generation != generation or used is not embedder:
+            store = FaissStore.load(Path(index_dir), embedder.spec)
+        _loaded.pop(index_dir, None)
+        _loaded[index_dir] = (store, embedder)
+        while len(_loaded) > MAX_LOADED_INDEXES:
+            del _loaded[next(iter(_loaded))]
+    return Retriever(store, embedder, reranker, mode)
 
 
 def resolve_corpus(settings: Settings, name: str) -> CorpusPaths:
@@ -61,9 +95,14 @@ def get_retriever_factory(
 
     def factory(corpus: str) -> EvidenceSearcher:
         paths = resolve_corpus(settings, corpus)
+        reranker = _reranker(settings.embedding_local_files_only) if settings.rerank else None
         try:
             generation = (paths.index / "CURRENT").read_text(encoding="utf-8").strip()
-            return _load_retriever(str(paths.index), generation, embedder)
+            return _load_retriever(
+                str(paths.index), generation, embedder, settings.retrieval_mode, reranker
+            )
+        except IndexRebuildRequired as exc:
+            raise HTTPException(status_code=503, detail=f"corpus {corpus!r}: {exc}") from exc
         except (FileNotFoundError, ValueError, OSError, RuntimeError, ImportError) as exc:
             raise HTTPException(status_code=503, detail=f"corpus {corpus!r} not indexed") from exc
 

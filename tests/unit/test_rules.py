@@ -214,6 +214,42 @@ def test_contains_fact(phrases: list[str], answer: str | None, passed: bool) -> 
     )
 
 
+@pytest.mark.parametrize(
+    "phrase,answer,passed",
+    [
+        # The same word in another form.
+        ("replenish", "The custodian submits a replenishment request.", True),
+        ("electronic", "Ask the customer to pay electronically.", True),
+        ("return", "The check is returned uncashed.", True),
+        ("stop payment", "Treasury stops payment on it.", True),
+        ("not approved", "The Controller did not approve the draft.", True),
+        ("return", "We do not cash it. The check is returned.", True),
+        # Negated: the other form does not count.
+        ("return", "The check is not returned.", False),
+        ("return", "The check isn't returned to the customer.", False),
+        ("return", "The check isn’t returned to the customer.", False),
+        ("return", "Checks are cashed and never returned.", False),
+        ("replenish", "No replenishment is needed.", False),
+        ("electronic", "Customers cannot pay electronically.", False),
+        ("not approved", "It is not true that nobody did not approve it.", False),
+        # Wrong: a different word, name or number.
+        ("replenish", "The custodian closes the petty cash box.", False),
+        ("reconciled", "The account is unreconciled.", False),
+        ("electronic", "Deposit the paper check at the bank.", False),
+        ("Controller", "The internal controls cover this.", False),
+        ("60 days", "It is stale after 90 days.", False),
+        ("6 hours", "Flights over 16 hours.", False),
+        ("stop payment", "Payment is made at the next stop.", False),
+    ],
+)
+def test_word_forms(phrase: str, answer: str, passed: bool) -> None:
+    fact = {"rule": "contains_fact", "any_of": [phrase]}
+    claim = {"rule": "forbidden_claim", "any_of": [phrase]}
+    assert one(fact, subject(answer=answer)).passed is passed
+    # A forbidden claim is caught in another form too, and allowed when it is denied.
+    assert one(claim, subject(answer=answer)).passed is not passed
+
+
 def test_forbidden_claim_names_what_it_found() -> None:
     result = one({"rule": "forbidden_claim", "any_of": ["fully reconciled", "outstanding check"]})
     assert result.passed is False
@@ -230,6 +266,8 @@ def test_forbidden_claim_passes_when_absent(answer: str | None, passed: bool) ->
 def test_cites_and_not_cites_source() -> None:
     assert one({"rule": "cites_source", "source": "recon-policy.md"}).passed is True
     assert one({"rule": "cites_source", "source": "legacy.md"}).passed is False
+    assert one({"rule": "cites_source", "any_of": ["x.md", "recon-policy.md"]}).passed is True
+    assert one({"rule": "cites_source", "any_of": ["x.md", "legacy.md"]}).passed is False
     assert one({"rule": "not_cites_source", "source": "legacy.md"}).passed is True
     assert one({"rule": "not_cites_source", "source": "recon-policy.md"}).passed is False
 

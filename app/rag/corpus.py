@@ -18,6 +18,15 @@ from app.rag.retriever import Retriever
 
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 FILENAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(md|txt)")
+# Every document starts with this header, so its status is never guessed.
+HEADER_PATTERN = re.compile(
+    r"# (?P<title>[^\r\n]*\S)[ \t]*\r?\n\r?\n"
+    r"Status: (?P<status>active|draft|superseded by [^\r\n]*\S)[ \t]*(?:\r?\n|\Z)"
+)
+HEADER_FORMAT = (
+    "must start with '# Title', a blank line, then 'Status: active', "
+    "'Status: draft' or 'Status: superseded by <document>'"
+)
 MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
 DEFAULT_CHUNK_SIZE = 600
 DEFAULT_CHUNK_OVERLAP = 100
@@ -74,6 +83,8 @@ def write_documents(docs_dir: Path, documents: list[tuple[str, str]], replace: b
             raise ValueError(f"invalid filename {filename!r}: use a plain name ending .md or .txt")
         if len(text.encode("utf-8")) > MAX_DOCUMENT_BYTES:
             raise ValueError(f"document exceeds 5 MiB: {filename}")
+        if not HEADER_PATTERN.match(text):
+            raise ValueError(f"{filename} {HEADER_FORMAT}")
     if len({name for name, _ in documents}) != len(documents):
         raise ValueError("duplicate filenames in upload")
     docs_dir.mkdir(parents=True, exist_ok=True)
@@ -91,19 +102,53 @@ def build_index(
     size: int = DEFAULT_CHUNK_SIZE,
     overlap: int = DEFAULT_CHUNK_OVERLAP,
 ) -> dict[str, Any]:
-    """Rebuild the corpus index from its docs folder and publish it atomically."""
+    """Rebuild the corpus index from its docs folder and publish it atomically.
+
+    Only active documents are indexed: a draft or superseded one can never be
+    retrieved. Each passage after a document's first is stored under a
+    "[title > section]" line, so the model and the checks see where it comes from.
+    The line is left out of the text that is searched.
+    """
     if not paths.docs.is_dir():
         raise FileNotFoundError(f"corpus {paths.name!r} has no docs folder")
     files = document_files(paths.docs)
     if not files:
         raise ValueError(f"corpus {paths.name!r} has no .md or .txt documents")
-    chunks = []
+    chunks: list[dict[str, str | int]] = []
+    skipped: list[str] = []
+    versions: dict[str, list[str]] = {}
     for path in files:
-        chunks.extend(chunk_with_metadata(build_document(path), size, overlap))
+        document = build_document(path)
+        header = HEADER_PATTERN.match(document["text"])
+        if header is None:
+            raise ValueError(f"{path.name} {HEADER_FORMAT}")
+        if header["status"] != "active":
+            skipped.append(path.name)
+            continue
+        # Same title once years, versions and bracketed notes are removed.
+        base = re.sub(r"\([^)]*\)|\b(?:19|20)\d\d\b|\bv\d+\b", " ", header["title"].lower())
+        versions.setdefault(" ".join(base.split()), []).append(path.name)
+        headings = list(re.finditer(r"^#{2,6} +(.+?)\s*$", document["text"], re.MULTILINE))
+        for chunk in chunk_with_metadata(document, size, overlap):
+            start = int(chunk["chunk_index"]) * (size - overlap)
+            if start:
+                above = [h[1] for h in headings if h.start() < start]
+                label = " > ".join([header["title"], *above[-1:]])
+                chunk["search_text"] = chunk["text"]
+                chunk["text"] = f"[{label}]\n{chunk['text']}"
+            chunks.append(chunk)
+    if not chunks:
+        raise ValueError(f"corpus {paths.name!r} has no active documents")
     manifest = Retriever.build(chunks, embedder).store.save(paths.index)
     return {
         "corpus": paths.name,
         "documents": len(files),
+        "not_active": skipped,
+        "warnings": [
+            f"these look like versions of one document and are all active: {', '.join(names)}"
+            for names in versions.values()
+            if len(names) > 1
+        ],
         "chunks": len(chunks),
         "generation": manifest.name.split(".")[0],
     }

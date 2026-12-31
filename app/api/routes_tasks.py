@@ -113,6 +113,8 @@ class RecordingSearcher:
 
     def __init__(self, inner: EvidenceSearcher) -> None:
         self._inner = inner
+        self.mode = getattr(inner, "mode", "vector")  # both recorded in the trace
+        self.reranker = getattr(inner, "reranker", None)
         self.texts: dict[str, str] = {}
 
     def search(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:

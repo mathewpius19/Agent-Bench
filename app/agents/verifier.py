@@ -24,7 +24,8 @@ def verify_draft(
     2. A cited chunk_id not in evidence     -> reason naming the unknown IDs
     3. A cited chunk whose text matches SUPERSEDED_PATTERN
                                             -> reason naming its source(s), sorted, e.g.
-       "cites superseded document(s) ['payments-legacy-runbook.md']; use the current document"
+       "cites superseded or draft document(s) ['payments-legacy-runbook.md']; use the
+       current document"
        (Retrieving a superseded chunk is fine. Only citing it fails.)
     4. Run evaluate([{"rule": "numbers_traceable"}], subject) with an EvalSubject
        built from: status "completed", the draft's answer and insufficient_evidence,
@@ -49,7 +50,9 @@ def verify_draft(
     if unknown_ids:
         reasons.append(f"cites chunks not in the evidence: {unknown_ids}")
     if superseded:
-        reasons.append(f"cites superseded document(s) {superseded}; use the current document")
+        reasons.append(
+            f"cites superseded or draft document(s) {superseded}; use the current document"
+        )
     [check] = evaluate(
         [{"rule": "numbers_traceable"}],
         EvalSubject(
