@@ -12,18 +12,16 @@ exceptions listed in the sign-off memo.
 
 ## Cash exceptions
 
-- Operating cash (1010): not reconciled for November. After the allowed
-  reconciling items, a difference of $310.00 remained that Elena could not
-  explain from the ledger or the statement. She escalated it to Dana on
-  December 7 as the cash policy requires. The investigation is open and owned by
-  Elena; Tom has asked First Harbor for the detail behind the bank's
-  month-end postings.
-- Payroll cash (1020): not reconciled for November because First Harbor did not
+- Operating cash (1010): an exception for November. See the ledger for the
+  result. Elena escalated it to Dana on December 7 as the cash policy requires.
+  The investigation is open and owned by Elena; Tom has asked First Harbor for
+  the detail behind the bank's month-end postings.
+- Payroll cash (1020): an exception for November because First Harbor did not
   deliver a November statement for the payroll account. Tom asked the
   relationship manager for it on December 2 and again on December 8. Nadia will
   raise it at the quarterly bank review if it has not arrived by the December
   close.
-- CHK-4471 (Harbor Office Supply, $2,000.00) is still outstanding. It was 33
+- CHK-4471 (Harbor Office Supply) is still outstanding. It was 33
   days old at November 30 and is on the carried-items list. See Grace's email
   thread for the vendor's response.
 

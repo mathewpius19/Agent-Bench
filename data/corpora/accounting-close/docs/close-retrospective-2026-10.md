@@ -12,10 +12,10 @@ reconciliations were complete by the reconciliation deadline.
 
 ## Cash
 
-- Operating cash (1010) reconciled for October. Two reconciling items: check
+- Operating cash (1010) had two reconciling items for October: check
   CHK-4471 to Harbor Office Supply, issued October 28 and not yet cleared; and a
   Lumen Retail deposit recorded October 31 that the bank credited on November 2.
-- Payroll cash (1020) reconciled for October with no reconciling items.
+- Payroll cash (1020) had no reconciling items for October.
 - Elena noted that the bank posted several October ACH payments one to three days
   after our ledger dates. These matched without problems, but she asked Treasury
   whether AP's payment-run dates could be aligned with the bank's posting days.

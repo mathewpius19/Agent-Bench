@@ -150,5 +150,7 @@ Checks (lint, types, offline tests): `make check`.
 | Holdout answers passed (22 questions x 3) | 45% | 64% |
 
 Most of the gain is on exact codes, IDs and amounts; other core questions scored
-about the same overall, with some types higher and some lower. Small synthetic
-dataset, graded by automated checks and an LLM judge.
+about the same overall, with some types higher and some lower. Measured at tag
+frozen-retrieval-comparison, before two documents were edited. Small synthetic
+dataset, graded by automated checks and an LLM judge, not yet compared with
+human grading.
