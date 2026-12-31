@@ -90,10 +90,11 @@ Rules (exact names and params, from `app/evaluation/rules.py`):
 
 Writing checks that do not flake:
 
-- Phrases match whole words, case-insensitive. `escalate` does not match `escalated`:
-  list every form you accept (`escalate`, `escalated`, `escalating`, `escalation`), and
-  every tense and negation a correct answer may use ("not reconciled" does not match
-  "has not been reconciled").
+- Phrases match whole words, case-insensitive, in any form of the same word: `return`
+  matches `returned`. Write whole words, not cut-off ones (`escalate`, not `escalat`).
+  Another form does not count in a negated sentence, and a capitalized word is a name
+  that must match exactly. List every wording a correct answer may use ("not reconciled"
+  does not match "has not been reconciled").
 - A forbidden phrase must not appear inside a correct answer. "written off" fails
   "must not be written off"; prefer phrases only a wrong answer would contain.
 - A forbidden phrase must not echo the question. A correct "no" repeats the user's words:

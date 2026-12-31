@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Literal
 
+import snowballstemmer  # type: ignore[import-untyped]
+
 Severity = Literal["critical", "major", "minor"]
 SEVERITIES: tuple[Severity, ...] = ("critical", "major", "minor")
 
@@ -239,9 +241,37 @@ def _max_cost(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
 # --- Rules --------------------------------------------------------------------
 
 
+NEGATION = re.compile(r"\b(?:no|not|none|never|neither|nor|without|cannot|unable)\b|n['’]t\b")
+
+
 def _has_phrase(phrase: str, text: str) -> bool:
+    """The phrase appears word for word, or with a word in another form ("replenish"
+    in "a replenishment request").
+
+    Another form has the same stem (Snowball English). It does not count in a sentence
+    with more negations than the phrase, so "is not returned" does not match "return".
+    Words with a capital letter are names and never change form: "Controller" does not
+    match "controls".
+    """
     pattern = r"(?<!\w)" + re.escape(_normalize(phrase)) + r"(?!\w)"
-    return re.search(pattern, _normalize(text)) is not None
+    if re.search(pattern, _normalize(text)):
+        return True
+    stem = snowballstemmer.stemmer("english").stemWord
+    negations = len(NEGATION.findall(_normalize(phrase)))
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", text):
+        plain = _normalize(sentence)
+        if len(NEGATION.findall(plain)) > negations:
+            continue
+        words = set(re.findall(r"[^\W\d_]+", plain))
+        pattern = ""
+        for part in re.findall(r"[^\W\d_]+|[\W\d_]+", " ".join(phrase.split())):
+            forms = {part.casefold()}
+            if part.isalpha() and part.islower():
+                forms |= {word for word in words if stem(word) == stem(part)}
+            pattern += "(?:" + "|".join(re.escape(form) for form in sorted(forms)) + ")"
+        if re.search(r"(?<!\w)" + pattern + r"(?!\w)", plain):
+            return True
+    return False
 
 
 def _normalize(text: str) -> str:
@@ -261,7 +291,7 @@ def _contains_fact(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
     """Pass if any phrase in params["any_of"] appears in the answer.
 
     Case-insensitive, whitespace-normalized, whole words only ("4" must not
-    match "14"). No answer (None) fails.
+    match "14"), in any word form (see _has_phrase). No answer (None) fails.
     """
     if s.answer is None:
         return False, f"No answer found {s.answer}"
