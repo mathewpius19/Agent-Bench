@@ -61,7 +61,10 @@ follow-up is first rewritten into a standalone question using the earlier turns;
 a message starting with "start over" clears the conversation):
 
 1. **Retrieve.** The question is matched against the corpus index, and the top
-   passages become evidence with citation IDs.
+   passages become evidence with citation IDs. BM25 keyword results and vector
+   results are merged by rank, then a cross-encoder reranker picks the top 5.
+   `RETRIEVAL_MODE=vector` turns keyword search off, and `RERANK=false` turns
+   the reranker off.
 2. **Use tools.** The tool agent calls registered, read-only tools, up to 4 per
    task. Figures such as balances and percentage changes are computed in code,
    not by the model.
@@ -83,7 +86,7 @@ verification and the judge can be measured against plain RAG.
 | Component | Location | Role |
 |---|---|---|
 | Agents | `app/agents/` | LangGraph supervisor and nodes, baseline RAG, verifier |
-| Retrieval | `app/rag/` | Chunking, pinned embeddings, versioned FAISS indexes |
+| Retrieval | `app/rag/` | Chunking, pinned embeddings, versioned FAISS indexes, BM25 keyword search, reranker |
 | Tools | `app/tools/` | Tool registry, demo ledger, mock service metrics |
 | Models | `app/llm/` | OpenRouter and Ollama adapters, prompts, usage and cost |
 | Evaluation | `app/evaluation/` | Rules, rule packs, LLM judge, review gate, eval runner, reports |
@@ -120,18 +123,6 @@ are indexed, so an outdated or unapproved rule is never retrieved. Ingestion
 rejects a document without this header, and warns when two active documents look
 like versions of the same one.
 
-Search combines BM25 keyword search with vector search, so exact codes and terms such
-as `C-CASH-03` are found too. A local cross-encoder then reorders the candidates and
-keeps the best five. It adds about 0.2 s per search on a laptop CPU, and more when
-several people search at once. `RETRIEVAL_MODE=vector` turns keyword search off and
-`RERANK=false` turns the reordering off. An index built before keyword search was added
-must be rebuilt first. Compare the settings without any model calls:
-
-```sh
-uv run python -m scripts.retrieval_eval datasets/accounting-close/core.jsonl
-uv run python -m scripts.retrieval_eval datasets/accounting-close/core.jsonl --mode vector --no-rerank
-```
-
 Run an eval with the judge, 3 repeats per case:
 
 ```sh
@@ -149,3 +140,15 @@ uv run python -m scripts.compare_runs reports/evals/<run_a> reports/evals/<run_b
 ```
 
 Checks (lint, types, offline tests): `make check`.
+
+## Results
+
+| | Vector | Hybrid + reranker |
+|---|---|---|
+| Right passage in top 5 (54 questions) | 36 | 49 |
+| Core answers passed (75 questions x 3) | 63% | 72% |
+| Holdout answers passed (22 questions x 3) | 45% | 64% |
+
+Most of the gain is on exact codes, IDs and amounts; other core questions scored
+about the same overall, with some types higher and some lower. Small synthetic
+dataset, graded by automated checks and an LLM judge.
