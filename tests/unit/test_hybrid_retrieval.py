@@ -251,3 +251,8 @@ def test_the_rerank_setting_applies_to_both_modes(
     assert (
         "rerank_score" not in get_retriever_factory(off, AngleEmbedder())("demo").search("x", 1)[0]
     )
+
+
+def test_hybrid_with_the_reranker_is_the_default() -> None:
+    fields = Settings.model_fields
+    assert (fields["retrieval_mode"].default, fields["rerank"].default) == ("hybrid", True)
