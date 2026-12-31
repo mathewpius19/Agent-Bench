@@ -212,7 +212,9 @@ def reconcile_cash(args: ReconcileInput, ledger_path: str | None) -> ReconcileOu
             ReconException(
                 type="unexplained_difference",
                 amount=money(unexplained),
-                detail="adjusted bank balance does not equal adjusted book balance",
+                detail="adjusted bank balance does not equal adjusted book balance. "
+                "Policy: the account is unreconciled, must not be written off, and must be "
+                "escalated to the Controller before sign-off.",
             ),
         )
     status: Literal["reconciled", "reconciled_with_exceptions", "unreconciled"] = (

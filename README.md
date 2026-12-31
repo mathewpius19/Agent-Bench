@@ -151,6 +151,6 @@ Checks (lint, types, offline tests): `make check`.
 
 Most of the gain is on exact codes, IDs and amounts; other core questions scored
 about the same overall, with some types higher and some lower. Measured at tag
-frozen-retrieval-comparison, before two documents were edited. Small synthetic
-dataset, graded by automated checks and an LLM judge, not yet compared with
-human grading.
+frozen-retrieval-comparison, before later small changes to two documents and the
+ledger tool. Small synthetic dataset, graded by automated checks and an LLM judge,
+not yet compared with human grading.

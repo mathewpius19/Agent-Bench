@@ -82,6 +82,17 @@ def test_november_has_an_unexplained_difference(db: str) -> None:
     assert [i.ref for i in r.reconciling_items] == ["CHK-4471"]  # the deposit cleared
 
 
+def test_an_unexplained_difference_states_the_policy_rule(db: str) -> None:
+    assert (
+        rec(db, "1010", "2026-11")
+        .exceptions[0]
+        .detail.endswith(
+            "Policy: the account is unreconciled, must not be written off, and must be "
+            "escalated to the Controller before sign-off."
+        )
+    )
+
+
 def test_december_flags_only_the_stale_check(db: str) -> None:
     r = rec(db, "1010", "2026-12")
     assert r.status == "reconciled_with_exceptions"
