@@ -58,6 +58,7 @@ async def run_baseline_task(
                 "retrieval_finished",
                 top_k=top_k,
                 retrieval_mode=getattr(retriever, "mode", "vector"),
+                rerank=getattr(retriever, "reranker", None) is not None,
             ) as found:
                 # A judge retry searches the question and remarks (see RETRY_MARKER).
                 query = " ".join(question.split(RETRY_MARKER, 1)[0].split()[:MAX_QUERY_WORDS])

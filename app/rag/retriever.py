@@ -9,7 +9,7 @@ from app.rag.index import Chunk, FaissStore, validate_chunks, validate_search
 from app.rag.keyword_index import KeywordIndex
 
 RetrievalMode = Literal["vector", "hybrid"]
-HYBRID_CANDIDATES = 20  # taken from each search before the lists are combined
+CANDIDATES = 20  # taken from each search before the lists are combined or reranked
 
 
 class Reranker(Protocol):
@@ -63,7 +63,9 @@ class Retriever:
             raise ValueError(
                 "min_score is not supported in hybrid mode: it would drop keyword matches"
             )
-        fetch_k = candidate_k if candidate_k is not None else top_k
+        fetch_k = candidate_k
+        if fetch_k is None:
+            fetch_k = top_k if self.reranker is None else max(CANDIDATES, top_k)
         validate_search(fetch_k, None)
         if fetch_k < top_k:
             raise ValueError("candidate_k must be at least top_k")
@@ -71,7 +73,7 @@ class Retriever:
             return []
         vector = self.embedder.encode([query])
         evidence = (
-            self.store.hybrid_search(query, vector, max(HYBRID_CANDIDATES, fetch_k))
+            self.store.hybrid_search(query, vector, max(CANDIDATES, fetch_k))
             if hybrid
             else self.store.search(vector, fetch_k, min_score)
         )

@@ -2,6 +2,9 @@
 
 import numpy as np
 
+DEFAULT_RERANKER = "cross-encoder/ms-marco-MiniLM-L6-v2"
+DEFAULT_RERANKER_REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
+
 
 class CrossEncoderReranker:
     """Pin a model commit; returned scores are logits, not probabilities.
@@ -9,7 +12,12 @@ class CrossEncoderReranker:
     Reject oversized pairs so scoring never silently drops document content.
     """
 
-    def __init__(self, model: str, revision: str, local_files_only: bool = False) -> None:
+    def __init__(
+        self,
+        model: str = DEFAULT_RERANKER,
+        revision: str = DEFAULT_RERANKER_REVISION,
+        local_files_only: bool = False,
+    ) -> None:
         if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
             raise ValueError("Use an immutable 40-character model commit SHA")
         from sentence_transformers import CrossEncoder

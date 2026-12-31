@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from fastapi import HTTPException
 
+from app.api import dependencies
 from app.api.dependencies import _load_retriever, get_retriever_factory
 from app.core.config import Settings
 from app.rag.embeddings import EmbeddingSpec
@@ -221,10 +222,32 @@ def test_the_api_says_to_rebuild_an_old_index(tmp_path: Path) -> None:
     (tmp_path / "demo" / "docs").mkdir(parents=True)
     manifest, _ = save(tmp_path / "demo" / "index")
     edit(manifest, schema_version=1)
-    settings = Settings(corpora_dir=str(tmp_path), retrieval_mode="hybrid", _env_file=None)
+    settings = Settings(
+        corpora_dir=str(tmp_path), retrieval_mode="hybrid", rerank=False, _env_file=None
+    )
     with pytest.raises(HTTPException) as caught:
         get_retriever_factory(settings, AngleEmbedder())("demo")
     assert caught.value.status_code == 503
     assert "rebuild the index" in caught.value.detail
     vector = settings.model_copy(update={"retrieval_mode": "vector"})
     assert get_retriever_factory(vector, AngleEmbedder())("demo").search("x", 1)
+
+
+@pytest.mark.parametrize("mode", ["vector", "hybrid"])
+def test_the_rerank_setting_applies_to_both_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    (tmp_path / "demo" / "docs").mkdir(parents=True)
+    save(tmp_path / "demo" / "index")
+
+    class PreferCode:
+        def score(self, query: str, texts: list[str]) -> list[float]:
+            return [float("C-CASH-03" in text) for text in texts]
+
+    monkeypatch.setattr(dependencies, "_reranker", lambda local_files_only: PreferCode())
+    on = Settings(corpora_dir=str(tmp_path), retrieval_mode=mode, _env_file=None)  # type: ignore[arg-type]
+    off = on.model_copy(update={"rerank": False})
+    assert "rerank_score" in get_retriever_factory(on, AngleEmbedder())("demo").search("x", 1)[0]
+    assert (
+        "rerank_score" not in get_retriever_factory(off, AngleEmbedder())("demo").search("x", 1)[0]
+    )

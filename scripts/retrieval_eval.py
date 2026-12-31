@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from app.agents.common import MAX_QUERY_WORDS
-from app.api.dependencies import _embedder, _load_retriever
+from app.api.dependencies import _embedder, _load_retriever, _reranker
 from app.core.config import Settings
 from app.evaluation.dataset import load_dataset
 from app.rag.corpus import corpus_paths, load_chunk_texts
@@ -34,12 +34,14 @@ def main() -> None:
     parser.add_argument("datasets", nargs="+", type=Path)
     parser.add_argument("--corpus", help="default: each case's corpus, else the dataset folder")
     parser.add_argument("--mode", choices=["vector", "hybrid"], default=settings.retrieval_mode)
+    parser.add_argument("--rerank", action=argparse.BooleanOptionalAction, default=settings.rerank)
     parser.add_argument("--out", type=Path, help="write per-case results as JSON")
     args = parser.parse_args()
 
     top_k = settings.retrieval_top_k
     ks = [k for k in (1, 3, 5, 10) if k <= top_k]
     embedder = _embedder(settings.embedding_local_files_only)
+    reranker = _reranker(settings.embedding_local_files_only) if args.rerank else None
     norm: Callable[[str], str] = lambda text: re.sub(r"\s+", " ", text).strip().lower()  # noqa: E731
 
     rows: list[dict[str, Any]] = []
@@ -61,7 +63,9 @@ def main() -> None:
                     "documents_indexed": len({chunk_id.split(":")[0] for chunk_id in chunks}),
                     "passages": len(chunks),
                 }
-            retriever = _load_retriever(str(paths.index), generations[corpus], embedder, args.mode)
+            retriever = _load_retriever(
+                str(paths.index), generations[corpus], embedder, args.mode, reranker
+            )
             query = " ".join(case.question.split()[:MAX_QUERY_WORDS])
             hits = retriever.search(query, top_k)
             # For each retrieved chunk, the indexes of the labels it contains.
@@ -100,7 +104,7 @@ def main() -> None:
         groups["exact-match" if row["exact_match"] else "ordinary"].append(row)
         groups[row["category"]].append(row)
     metrics = [f"{m}@{k}" for m in ("hit", "recall", "precision") for k in ks] + ["rr"]
-    print(f"mode={args.mode} top_k={top_k} index={generations} size={sizes}")
+    print(f"mode={args.mode} rerank={args.rerank} top_k={top_k} index={generations} size={sizes}")
     print("| group | n | " + " | ".join(m.replace("rr", "MRR") for m in metrics) + " |")
     print("|---|---|" + "---|" * len(metrics))
     order = {"all": 0, "exact-match": 1, "ordinary": 2}
@@ -119,6 +123,7 @@ def main() -> None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         report = {
             "retrieval_mode": args.mode,
+            "rerank": args.rerank,
             "top_k": top_k,
             "index_generation": generations,
             "index_size": sizes,

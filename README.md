@@ -122,10 +122,14 @@ like versions of the same one.
 
 `RETRIEVAL_MODE=hybrid` adds BM25 keyword search to vector search and combines the
 two rankings, so exact codes and terms such as `C-CASH-03` are found too. The
-default is `vector`. Compare them without any model calls:
+default is `vector`. In both modes a local cross-encoder then reorders the candidates
+and keeps the best five. It adds about 0.2 s per search on a laptop CPU, and more when
+several people search at once; `RERANK=false` turns it off. Compare the settings without
+any model calls:
 
 ```sh
 uv run python -m scripts.retrieval_eval datasets/accounting-close/core.jsonl --mode hybrid
+uv run python -m scripts.retrieval_eval datasets/accounting-close/core.jsonl --mode hybrid --no-rerank
 ```
 
 Run an eval with the judge, 3 repeats per case:

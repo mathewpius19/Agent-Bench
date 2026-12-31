@@ -6,7 +6,7 @@ from typing import Any
 from app.agents.baseline import run_baseline_task
 from app.agents.common import EvidenceSearcher
 from app.agents.orchestrator import run_graph_task
-from app.api.dependencies import _build_llm_client, _embedder, _load_retriever
+from app.api.dependencies import _build_llm_client, _embedder, _load_retriever, _reranker
 from app.core.config import Settings
 from app.evaluation.review import AgentRun
 from app.llm.client import LLMClient
@@ -41,15 +41,20 @@ class BaselineAgent:
             "rewrite_prompt_version": REWRITE_PROMPT_VERSION,
             "top_k": self.settings.retrieval_top_k,
             "retrieval_mode": self.settings.retrieval_mode,
+            "rerank": self.settings.rerank,
         }
 
     def retriever(self, corpus: str) -> EvidenceSearcher:
         if corpus not in self._retrievers:
             paths = corpus_paths(self.settings.corpora_dir, corpus)
             generation = (paths.index / "CURRENT").read_text(encoding="utf-8").strip()
-            embedder = _embedder(self.settings.embedding_local_files_only)
+            local_only = self.settings.embedding_local_files_only
             self._retrievers[corpus] = _load_retriever(
-                str(paths.index), generation, embedder, self.settings.retrieval_mode
+                str(paths.index),
+                generation,
+                _embedder(local_only),
+                self.settings.retrieval_mode,
+                _reranker(local_only) if self.settings.rerank else None,
             )
         return self._retrievers[corpus]
 

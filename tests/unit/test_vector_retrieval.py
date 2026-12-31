@@ -182,6 +182,26 @@ def test_optional_reranking_preserves_cosine_and_provenance(retriever):
     assert hit["text"] == "payments"
 
 
+def test_a_reranker_sees_more_candidates_than_are_returned():
+    seen = []
+
+    class Last:
+        def score(self, query, texts):
+            seen.append(len(texts))
+            return [float(text == "passage 14") for text in texts]
+
+    class Ranked(FakeEmbedder):
+        def encode(self, texts):
+            ranks = [int(t.split()[1]) if t.startswith("passage") else 0 for t in texts]
+            return np.array([[np.cos(r / 30), np.sin(r / 30), 0] for r in ranks], dtype=np.float32)
+
+    built = Retriever.build([record(f"{i:02}", f"passage {i}") for i in range(30)], Ranked())
+    hits = Retriever(built.store, built.embedder, Last()).search("q", top_k=2)
+    assert seen == [20]
+    assert [hit["text"] for hit in hits] == ["passage 14", "passage 0"]
+    assert [hit["text"] for hit in built.search("q", top_k=2)] == ["passage 0", "passage 1"]
+
+
 @pytest.mark.parametrize("scores", [[1], [1, float("nan")]])
 def test_invalid_reranker_output(retriever, scores):
     class Bad:

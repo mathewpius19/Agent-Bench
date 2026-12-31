@@ -38,6 +38,13 @@ def get_embedder(settings: Settings = Depends(get_settings)) -> Any:
     return _embedder(settings.embedding_local_files_only)
 
 
+@lru_cache(maxsize=1)
+def _reranker(local_files_only: bool) -> Any:
+    from app.rag.reranker import CrossEncoderReranker
+
+    return CrossEncoderReranker(local_files_only=local_files_only)
+
+
 # Each loaded index holds a copy in memory and a running search process.
 MAX_LOADED_INDEXES = 4
 _loaded: dict[str, tuple[Any, Any]] = {}  # index folder -> (store, embedder), latest used last
@@ -45,7 +52,11 @@ _loaded_lock = threading.Lock()
 
 
 def _load_retriever(
-    index_dir: str, generation: str, embedder: Any, mode: RetrievalMode = "vector"
+    index_dir: str,
+    generation: str,
+    embedder: Any,
+    mode: RetrievalMode = "vector",
+    reranker: Any = None,
 ) -> EvidenceSearcher:
     """Searches the current index generation. Both modes share one loaded index.
 
@@ -64,7 +75,7 @@ def _load_retriever(
         _loaded[index_dir] = (store, embedder)
         while len(_loaded) > MAX_LOADED_INDEXES:
             del _loaded[next(iter(_loaded))]
-    return Retriever(store, embedder, mode=mode)
+    return Retriever(store, embedder, reranker, mode)
 
 
 def resolve_corpus(settings: Settings, name: str) -> CorpusPaths:
@@ -84,9 +95,12 @@ def get_retriever_factory(
 
     def factory(corpus: str) -> EvidenceSearcher:
         paths = resolve_corpus(settings, corpus)
+        reranker = _reranker(settings.embedding_local_files_only) if settings.rerank else None
         try:
             generation = (paths.index / "CURRENT").read_text(encoding="utf-8").strip()
-            return _load_retriever(str(paths.index), generation, embedder, settings.retrieval_mode)
+            return _load_retriever(
+                str(paths.index), generation, embedder, settings.retrieval_mode, reranker
+            )
         except IndexRebuildRequired as exc:
             raise HTTPException(status_code=503, detail=f"corpus {corpus!r}: {exc}") from exc
         except (FileNotFoundError, ValueError, OSError, RuntimeError, ImportError) as exc:

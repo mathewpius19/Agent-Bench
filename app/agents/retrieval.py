@@ -35,6 +35,7 @@ def make_retrieve_node(deps: NodeDeps) -> NodeFn:
                 "retrieval_finished",
                 top_k=deps.top_k,
                 retrieval_mode=getattr(deps.retriever, "mode", "vector"),
+                rerank=getattr(deps.retriever, "reranker", None) is not None,
             ) as found:
                 query = " ".join(
                     state["question"].split(RETRY_MARKER, 1)[0].split()[:MAX_QUERY_WORDS]
