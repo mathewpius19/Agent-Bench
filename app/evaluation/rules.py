@@ -303,9 +303,9 @@ def _forbidden_claim(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]
 
 @rule("cites_source")
 def _cites_source(params: dict[str, Any], s: EvalSubject) -> tuple[bool, str]:
-    """Pass if params["source"] is in s.cited_sources."""
-    source = params["source"]
-    return source in s.cited_sources, f"cited: {list(s.cited_sources)}"
+    """Pass if params["source"], or at least one of params["any_of"], is in s.cited_sources."""
+    accepted = params["any_of"] if "any_of" in params else [params["source"]]
+    return any(a in s.cited_sources for a in accepted), f"cited: {list(s.cited_sources)}"
 
 
 @rule("not_cites_source", severity="critical")

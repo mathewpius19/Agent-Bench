@@ -81,7 +81,8 @@ Rules (exact names and params, from `app/evaluation/rules.py`):
 | contains_fact | any_of [phrases] | major |
 | forbidden_claim | any_of [phrases] | critical |
 | understood_as | all_of / any_of / none_of | major |
-| cites_source / not_cites_source | source (`file.md` or `tool:<name>`) | major / critical |
+| cites_source | source (`file.md` or `tool:<name>`), or any_of [sources] when several are right | major |
+| not_cites_source | source (`file.md` or `tool:<name>`) | critical |
 | retrieved_source | source, within_top (5) | major |
 | amount_equals | value as a string, e.g. "2000.00" | critical |
 | numbers_traceable | none | critical |

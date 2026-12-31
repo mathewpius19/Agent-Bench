@@ -230,6 +230,8 @@ def test_forbidden_claim_passes_when_absent(answer: str | None, passed: bool) ->
 def test_cites_and_not_cites_source() -> None:
     assert one({"rule": "cites_source", "source": "recon-policy.md"}).passed is True
     assert one({"rule": "cites_source", "source": "legacy.md"}).passed is False
+    assert one({"rule": "cites_source", "any_of": ["x.md", "recon-policy.md"]}).passed is True
+    assert one({"rule": "cites_source", "any_of": ["x.md", "legacy.md"]}).passed is False
     assert one({"rule": "not_cites_source", "source": "legacy.md"}).passed is True
     assert one({"rule": "not_cites_source", "source": "recon-policy.md"}).passed is False
 
