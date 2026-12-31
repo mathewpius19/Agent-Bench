@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from app.api import dependencies
 from app.api.dependencies import _load_retriever, get_retriever_factory
+from app.api.routes_tasks import RecordingSearcher
 from app.core.config import Settings
 from app.rag.embeddings import EmbeddingSpec
 from app.rag.index import FaissStore, IndexRebuildRequired
@@ -251,6 +252,13 @@ def test_the_rerank_setting_applies_to_both_modes(
     assert (
         "rerank_score" not in get_retriever_factory(off, AngleEmbedder())("demo").search("x", 1)[0]
     )
+
+
+@pytest.mark.parametrize("reranker", [None, object()])
+def test_a_live_task_trace_names_the_mode_and_reranker_used(reranker: Any) -> None:
+    """Traces read both from the searcher the API wraps around the retriever."""
+    live = RecordingSearcher(build(filler(1), reranker=reranker))
+    assert (live.mode, live.reranker) == ("hybrid", reranker)
 
 
 def test_hybrid_with_the_reranker_is_the_default() -> None:
